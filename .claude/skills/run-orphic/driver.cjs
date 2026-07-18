@@ -12,6 +12,13 @@
  *       Add the word `silent` to drive the scene's quiet/idle path instead of
  *       synthetic music — the only way to verify silent-mode looks.
  *
+ *   npx electron .claude/skills/run-orphic/driver.cjs song <scene> <file.pcm> [secs] [outdir]
+ *     → drives scene <scene> with a REAL decoded track (mono f32le PCM at
+ *       44.1kHz — make with: ffmpeg -i in.mp3 -ac 1 -ar 44100 -f f32le out.pcm)
+ *       through the full live pipeline, saving a PNG every 10 sim-seconds.
+ *       The only faithful way to judge a scene's reactivity to actual music
+ *       headlessly. Screenshots land as <idx>-<name>-song-tNNN.png.
+ *
  *   npx electron .claude/skills/run-orphic/driver.cjs repl
  *     → loads the real app (idle attract mode — no audio source headless)
  *       and reads commands from stdin, one per line:
@@ -115,6 +122,34 @@ app.whenReady().then(() => {
     // shot mode runs ~8 sim-frames per rAF tick → ~8x faster than real time
     setTimeout(() => { console.error('TIMEOUT'); app.exit(3); }, 30000 + secs * 4000);
 
+  } else if (mode === 'song') {
+    const { idx, name } = resolveScene(args[0] ?? '0');
+    const pcmPath = args[1];
+    if (!pcmPath || !fs.existsSync(pcmPath)) {
+      console.error('song mode needs a readable .pcm file (mono f32le 44100Hz)');
+      app.exit(2); return;
+    }
+    const secs = Math.max(10, +(args[2] || 30));
+    const outdir = args[3] || '/tmp/orphic-shots';
+    // inject the decoded PCM as base64 via executeJavaScript — bypasses the
+    // app's strict CSP (which blocks localhost fetch) with no production change
+    const b64 = fs.readFileSync(pcmPath).toString('base64');
+    const label = f => `${outdir}/${String(idx).padStart(2, '0')}-${name}-song-t${String(f / 60).padStart(3, '0')}.png`;
+    console.log(`scene ${idx} (${name}) driven by ${path.basename(pcmPath)} for ${secs} sim-seconds`);
+    onConsole(win, msg => {
+      const t = msg.match(/^SHOT T (\d+)$/);
+      if (t) chain = chain.then(() => capture(win, label(+t[1])));
+      else if (msg.startsWith('SHOT READY')) {
+        chain = chain.then(() => capture(win, label(secs * 60))).then(() => app.exit(0));
+      } else console.log('PAGE: ' + msg);
+    });
+    win.webContents.once('did-finish-load', () => {
+      win.webContents.executeJavaScript(`window.__songB64=${JSON.stringify(b64)};true;`)
+        .catch(e => { console.error('inject failed:', e.message); app.exit(2); });
+    });
+    win.loadURL(`${INDEX}#shotsong-${idx}-${secs}`);
+    setTimeout(() => { console.error('TIMEOUT'); app.exit(3); }, 30000 + secs * 4000);
+
   } else if (mode === 'repl') {
     // gate all commands on load + first paint: piped stdin arrives instantly,
     // and capturePage on an unpainted offscreen window throws UnknownVizError
@@ -139,7 +174,7 @@ app.whenReady().then(() => {
     rl.on('close', () => chain.then(() => app.exit(0)));
 
   } else {
-    console.error('usage: electron driver.cjs test | shot <scene> [secs] [outdir] [silent] | repl');
+    console.error('usage: electron driver.cjs test | shot <scene> [secs] [outdir] [silent] | song <scene> <file.pcm> [secs] [outdir] | repl');
     app.exit(2);
   }
 });

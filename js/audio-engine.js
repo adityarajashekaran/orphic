@@ -249,8 +249,13 @@
       if (this.onSourcesChanged) this.onSourcesChanged();
     }
 
-    /** Pull current FFT + waveform. Call once per render frame. */
+    /** Pull current FFT + waveform. Call once per render frame.
+     *  `injector` (set only by the headless song-injection test path) fills
+     *  freqData/timeData from a decoded song instead of a live analyser, so
+     *  the entire real pipeline — features, textures, band analysis — runs on
+     *  actual music with no audio hardware. */
     sample() {
+      if (this.injector) { this.injector(); return true; }
       if (!this.analyser) return false;
       this.analyser.getByteFrequencyData(this.freqData);
       this.analyser.getFloatTimeDomainData(this.timeData);

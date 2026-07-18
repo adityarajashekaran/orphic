@@ -25,6 +25,10 @@
     const features = new M.FeatureExtractor(engine);
     const classifier = new M.SpeechMusicClassifier(features);
     const audioTex = new M.AudioTextures(glc, engine);
+    // shared per-band music analysis (8-band env/groove/tonality + validated
+    // note/accent/kick events). Computed once per frame and hung on the audio
+    // object as `audio.bands` so ANY scene can read it — the engine underneath.
+    const bandAnalysis = M.BandAnalysis();
 
     const ui = {
       overlay: document.getElementById('overlay'),
@@ -173,7 +177,7 @@
       ui.overlay.style.display = 'none'; // no fade — screenshots must see the canvas
       const scene = M.scenes[idx].create(glc);
       if (scene.resize) scene.resize(glc.width, glc.height);
-      const audio = { f: features, c: classifier, engine, tex: audioTex, mode: 'music' };
+      const audio = { f: features, c: classifier, engine, tex: audioTex, bands: bandAnalysis, mode: 'music' };
       let st = 0, frames = 0;
       function fakeFrame() {
         // headless rAF only delivers ~40 ticks before the screenshot, so run
@@ -238,10 +242,107 @@
           for (let i = 0; i < td.length; i++) td[i] = 0;
         }
         audioTex.update();
+        bandAnalysis.update(dt, { engine, f: features });
         if (scene.update) scene.update(dt, audio, st);
         scene.render(null, audio, st);
       }
       requestAnimationFrame(fakeFrame);
+      return;
+    }
+
+    // headless SONG injection: index.html#shotsong-<idx>-<secs>-<port> feeds a
+    // real decoded track (served by the driver over http on <port>) through
+    // the FULL live pipeline — real FFT → real features → textures → band
+    // analysis → scene — so any scene can be screenshotted reacting to actual
+    // music. See `driver.cjs song`. This is the only faithful way to judge
+    // reactivity headlessly; synthetic shot mode above is rhythmically trivial.
+    const songMatch = location.hash.match(/^#shotsong-(\d+)-(\d+)$/);
+    if (songMatch) {
+      const idx = parseInt(songMatch[1], 10);
+      const secs = parseInt(songMatch[2], 10) || 10;
+      const limit = secs * 60;
+      glc.resize(canvas.clientWidth, canvas.clientHeight);
+      ui.overlay.style.display = 'none';
+      const scene = M.scenes[idx].create(glc);
+      if (scene.resize) scene.resize(glc.width, glc.height);
+      const audio = { f: features, c: classifier, engine, tex: audioTex, bands: bandAnalysis, mode: 'music' };
+      const SR = 44100, FN = engine.freqData.length * 2; // 4096-pt FFT
+      engine.binHz = SR / FN;
+      const win = new Float32Array(FN);
+      for (let i = 0; i < FN; i++)
+        win[i] = 0.42 - 0.5 * Math.cos(2 * Math.PI * i / FN) + 0.08 * Math.cos(4 * Math.PI * i / FN);
+      const re = new Float32Array(FN), im = new Float32Array(FN);
+      function fft(r, m) {
+        const n = r.length;
+        for (let i = 1, j = 0; i < n; i++) {
+          let bit = n >> 1;
+          for (; j & bit; bit >>= 1) j ^= bit;
+          j ^= bit;
+          if (i < j) { const tr = r[i]; r[i] = r[j]; r[j] = tr; const ti = m[i]; m[i] = m[j]; m[j] = ti; }
+        }
+        for (let len = 2; len <= n; len <<= 1) {
+          const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+          for (let i = 0; i < n; i += len) {
+            let cr = 1, ci = 0;
+            for (let k = 0; k < len / 2; k++) {
+              const ur = r[i + k], ui = m[i + k];
+              const vr = r[i + k + len / 2] * cr - m[i + k + len / 2] * ci;
+              const vi = r[i + k + len / 2] * ci + m[i + k + len / 2] * cr;
+              r[i + k] = ur + vr; m[i + k] = ui + vi;
+              r[i + k + len / 2] = ur - vr; m[i + k + len / 2] = ui - vi;
+              const ncr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = ncr;
+            }
+          }
+        }
+      }
+      let frames = 0, pcm = null;
+      // the engine calls this in place of getByteFrequencyData: window ending
+      // at the current playhead → Blackman FFT → byte dB (−100..−30), and the
+      // raw window into timeData (drives the kick detector + waveform scenes)
+      engine.injector = function () {
+        const fd = engine.freqData, td = engine.timeData;
+        const end = Math.floor((frames / 60) * SR);
+        for (let i = 0; i < FN; i++) {
+          const s = end - FN + i;
+          const v = (s >= 0 && s < pcm.length) ? pcm[s] : 0;
+          td[i] = v; re[i] = v * win[i]; im[i] = 0;
+        }
+        fft(re, im);
+        for (let i = 0; i < fd.length; i++) {
+          const mag = Math.hypot(re[i], im[i]) / FN;
+          const db = 20 * Math.log10(mag + 1e-12);
+          fd[i] = Math.max(0, Math.min(255, Math.round(255 * (db + 100) / 70)));
+        }
+      };
+      function stepOnce() {
+        const dt = 1 / 60, t = frames / 60;
+        features.update(dt);      // → engine.sample() → injector (real FFT)
+        classifier.update(dt);
+        audioTex.update();
+        bandAnalysis.update(dt, { engine, f: features });
+        if (scene.update) scene.update(dt, audio, t);
+        scene.render(null, audio, t);
+        frames++;
+      }
+      function songFrame() {
+        for (let k = 0; k < 8 && frames < limit; k++) stepOnce();
+        if (frames % 600 === 0 && frames < limit) console.log('SHOT T ' + frames);
+        if (frames < limit) requestAnimationFrame(songFrame);
+        else console.log('SHOT READY: ' + M.scenes[idx].name);
+      }
+      // the driver injects the decoded track as base64 via executeJavaScript
+      // (window.__songB64) — bypasses the app's strict CSP, no network, no
+      // file access. Poll until it arrives, then decode and run.
+      function waitSong() {
+        if (window.__songB64) {
+          const bin = atob(window.__songB64);
+          const u8 = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          pcm = new Float32Array(u8.buffer);
+          requestAnimationFrame(songFrame);
+        } else requestAnimationFrame(waitSong);
+      }
+      requestAnimationFrame(waitSong);
       return;
     }
 
@@ -250,7 +351,8 @@
       try {
         glc.resize(640, 360);
         audioTex.update();
-        const audio = { f: features, c: classifier, engine, tex: audioTex, mode: 'music' };
+        bandAnalysis.update(1 / 60, { engine, f: features });
+        const audio = { f: features, c: classifier, engine, tex: audioTex, bands: bandAnalysis, mode: 'music' };
         for (const def of M.scenes) {
           try {
             const s = def.create(glc);
@@ -867,7 +969,8 @@
 
       // grooving scenes read as their landing-screen selves, so present them
       // the same 'music' mode the idle attract loop uses
-      const audio = { f: features, c: classifier, engine, tex: audioTex, mode: (idle || grooving) ? 'music' : classifier.mode };
+      bandAnalysis.update(dt, { engine, f: features });
+      const audio = { f: features, c: classifier, engine, tex: audioTex, bands: bandAnalysis, mode: (idle || grooving) ? 'music' : classifier.mode };
       if (!active && M.scenes.length) setScene(idle && idleScenes.length ? idleScenes[0] : 0);
       if (active) {
         if (active.update) active.update(dt, audio, now);

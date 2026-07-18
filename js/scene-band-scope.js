@@ -52,18 +52,16 @@
       b = clamp(b, 0, ${NB - 1});
       float fy = fract(ly * float(${NB}));   // 0..1 inside the lane
       vec4 d = texture(uData, vec2(x, (float(b) + 0.5) / float(${NB + 1})));
-      float env = d.r, slow = d.g, punch = d.b;
-      float ev = d.a; // 0 none, 0.5 note, 1 accent
+      float env = d.r, slow = d.g, ton = d.b, onset = d.a;
       vec3 base = CPAL[b];
-      vec3 bg = vec3(0.012, 0.016, 0.035) + base * 0.015;
+      // lane tint warms with tonality (tonal = pure tone, noisy = cool)
+      vec3 bg = vec3(0.012, 0.016, 0.035) + base * (0.012 + ton * 0.03);
       col = bg;
       float area = env * 0.92;
       if (fy < area) col = base * (0.16 + 0.30 * env);         // env fill
       if (abs(fy - slow * 0.92) < 0.018) col = base * 0.95;    // groove line
-      if (ev > 0.75) col = mix(col, vec3(1.0), 0.85);          // ACCENT column
-      else if (ev > 0.25 && fy > 0.88) col = mix(col, base, 0.7); // note tick
-      // punch afterglow along the lane floor
-      if (fy < 0.06) col += base * punch * 0.5;
+      // onset strength brightens the whole column (continuous, no threshold)
+      col = mix(col, vec3(1.0), smoothstep(0.25, 0.9, onset) * 0.85);
       // lane separator
       if (fy > 0.985) col = vec3(0.0);
     }
@@ -78,7 +76,6 @@
     create(glc) {
       const gl = glc.gl;
       const prog = glc.program(FRAG);
-      const ba = M.BandAnalysis();
       const ROWS = NB + 1;
       const data = new Uint8Array(T * ROWS * 4);
       const col = new Uint8Array(ROWS * 4);
@@ -96,20 +93,23 @@
       return {
         resize() {},
         update(dt, audio) {
-          ba.update(dt, audio);
+          const ba = audio.bands;
+          if (!ba) return;
+          // neutral engine measurements, straight through: env (area),
+          // envSlow (groove line), onset strength (r=onset), tonal (tint)
           for (let b = 0; b < NB; b++) {
             col[b * 4] = q(ba.env[b]);
             col[b * 4 + 1] = q(ba.envSlow[b]);
-            col[b * 4 + 2] = q(ba.punch[b] / 1.3);
-            col[b * 4 + 3] = ba.accentNow[b] ? 255 : (ba.onsetNow[b] ? 128 : 0);
+            col[b * 4 + 2] = q(ba.tonal[b]);
+            col[b * 4 + 3] = q(ba.onset[b]);
           }
-          // footer: kick detector internals, log-mapped so both quiet jazz
-          // and slammed masters land mid-scale instead of pinning
+          // footer: the low-transient detector — raw envelope vs its trailing
+          // reference, log-mapped so quiet jazz and slammed masters both read
           const lg = (v) => Math.log2(1 + v * 12) / 3.8;
-          col[NB * 4] = q(lg(ba.kickRms));
-          col[NB * 4 + 1] = q(lg(Math.max(ba.kickRef * 1.6, 0.020)));
+          col[NB * 4] = q(lg(ba.lowRms));
+          col[NB * 4 + 1] = q(lg(Math.max(ba.lowRef * 1.6, 0.020)));
           col[NB * 4 + 2] = 0;
-          col[NB * 4 + 3] = ba.kickNow ? 255 : 0;
+          col[NB * 4 + 3] = ba.lowTransient > 0 ? 255 : 0;
           gl.bindTexture(gl.TEXTURE_2D, tex);
           gl.texSubImage2D(gl.TEXTURE_2D, 0, head, 0, 1, ROWS, gl.RGBA, gl.UNSIGNED_BYTE, col);
           head = (head + 1) % T;

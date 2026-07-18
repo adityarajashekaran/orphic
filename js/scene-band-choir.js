@@ -171,9 +171,95 @@
       const bloom = M.makeBloom(glc, { div: 3, passes: 3 });
       let sceneT = null;
 
-      // shared per-band analysis (same instance class the scope scene uses)
-      const ba = M.BandAnalysis();
+      // shared per-band analysis, computed once per frame in main.js and
+      // handed in via audio.bands (assigned at the top of update)
+      let ba = null;
       const spark = new Float32Array(N);
+
+      // ---- this scene's INTERPRETATION of the neutral engine data ----
+      // (the engine reports measurements; deciding what's an "accent", which
+      // orbs a kick drives, when to duck, and how to shape the display for
+      // dim-idle contrast all live HERE, not in the shared engine)
+      const PUNCH_REL = [0.16, 0.15, 0.14, 0.13, 0.12, 0.11, 0.10, 0.09];
+      const RAW_ABS = [0.12, 0.12, 0.11, 0.11, 0.09, 0.08, 0.07, 0.055];
+      const accentNow = new Uint8Array(N), accStrength = new Float32Array(N);
+      const punch = new Float32Array(N), shownArr = new Float32Array(N);
+      const humArr = new Float32Array(N), de = new Float32Array(N);
+      const hitBuf = Array.from({ length: N }, () => []);
+      const refr = new Float32Array(N);
+      let duck = 0, warm = 0, kickNow = 0, kickStrength = 0;
+
+      /** Read the neutral per-band measurements and decide what they MEAN for
+       *  this scene: kick→two low orbs, per-register accent ownership, punch
+       *  envelopes, sidechain duck, and the dim-idle contrast display. */
+      function interpret(dt, f) {
+        kickNow = ba.lowTransient > 0 ? 1 : 0;
+        kickStrength = ba.lowTransient;
+        accentNow.fill(0); accStrength.fill(0);
+        // low pair, one-way coupling: a kick (orb 0) is a broadband low thump
+        // that spans sub into bass-body, so it drags orb 1 up with it — and
+        // this is the ONLY path that ever fires orb 0. A bass NOTE (orb 1) does
+        // not imply a kick, so orb 1 can fire on its own without touching orb 0.
+        refr[1] -= dt;
+        if (kickNow) {
+          accentNow[0] = accentNow[1] = 1;
+          accStrength[0] = kickStrength;
+          accStrength[1] = kickStrength * 0.85;
+          refr[1] = 0.16; // orb 1 just fired with the kick — no double-hit
+          duck = Math.min(1, Math.max(duck, (kickStrength - 0.45) * 1.15));
+        } else if (refr[1] <= 0 && ba.energy[1] > RAW_ABS[1] && ba.onset[1] > 0.35) {
+          refr[1] = 0.16;
+          const strength = Math.min(1.3, 0.5 + ba.onset[1] * 0.8);
+          const buf = hitBuf[1];
+          buf.push(strength);
+          if (buf.length > 12) buf.shift();
+          const sorted = buf.slice().sort((x, y) => x - y);
+          const bar = Math.max(0.72, 0.85 * sorted[Math.floor(sorted.length / 2)]);
+          if (strength >= bar) { accentNow[1] = 1; accStrength[1] = strength; }
+          // orb 0 deliberately left untouched — the link only runs upward
+        }
+        // upper bands: ownership per register (mids 2-4, treble 5-7), then an
+        // accent bar just below the band's own typical hit so a steady
+        // pattern all lands and only weak flickers demote to notes
+        let topM = 2, topT = 5;
+        for (let b = 3; b <= 4; b++) if (ba.onset[b] > ba.onset[topM]) topM = b;
+        for (let b = 6; b <= 7; b++) if (ba.onset[b] > ba.onset[topT]) topT = b;
+        for (let b = 2; b < N; b++) {
+          refr[b] -= dt;
+          if (refr[b] <= 0 && (b === topM || b === topT)
+              && ba.energy[b] > RAW_ABS[b] && ba.onset[b] > 0.35) {
+            refr[b] = 0.16;
+            const strength = Math.min(1.3, 0.5 + ba.onset[b] * 0.8);
+            const buf = hitBuf[b];
+            buf.push(strength);
+            if (buf.length > 12) buf.shift();
+            const sorted = buf.slice().sort((x, y) => x - y);
+            const bar = Math.max(0.72, 0.85 * sorted[Math.floor(sorted.length / 2)]);
+            if (strength >= bar) { accentNow[b] = 1; accStrength[b] = strength; }
+          }
+        }
+        for (let b = 0; b < N; b++) {
+          if (accentNow[b]) punch[b] = Math.min(1.3, Math.max(punch[b], accStrength[b]));
+          punch[b] *= Math.exp(-dt / PUNCH_REL[b]);
+        }
+        duck *= Math.exp(-dt / 0.10);
+        // dim-idle display curve: the neutral env sits ~0.5 at a band's own
+        // average; this scene wants "at your average = dim", so only surges
+        // above the band's norm brighten. Contrast-code against the mean so
+        // the display reads as the spectrum's SHAPE.
+        let meanDe = 0;
+        for (let b = 0; b < N; b++) {
+          const rel = ba.env[b] * 2;
+          de[b] = Math.pow(Math.min(1, Math.max(0, (rel - 0.65) / 1.15)), 1.3);
+          meanDe += de[b];
+        }
+        meanDe /= N;
+        for (let b = 0; b < N; b++) {
+          shownArr[b] = Math.max(0, Math.min(1, de[b] * 0.55 + (de[b] - meanDe) * 0.6 + 0.10));
+          humArr[b] = Math.min(1, ba.envSlow[b] * ba.tonal[b] * 2.5);
+        }
+        warm += ((ba.env[0] + ba.env[1]) * 0.5 * (1 - f.quiet) - warm) * (1 - Math.exp(-dt / 1.0));
+      }
 
       // ---- physics state (height-normalised units: y 0..1, x 0..aspect) ----
       const hx = new Float32Array(N), hy = new Float32Array(N);
@@ -217,16 +303,16 @@
        *  events: spring impulses, shockwave rings, treble sparks. */
       function applyEvents(dt) {
         for (let b = 0; b < N; b++) {
-          if (ba.accentNow[b]) {
+          if (accentNow[b]) {
             // the hit STRIKES the orb: velocity impulse -> visible bounce
-            rv[b] += (PUNCH_SCALE[b] / 0.30) * 9.0 * ba.accStrength[b] * baseR[b];
-            if (b >= 5) spark[b] = Math.min(1, ba.accStrength[b]);
+            rv[b] += (PUNCH_SCALE[b] / 0.30) * 9.0 * accStrength[b] * baseR[b];
+            if (b >= 5) spark[b] = Math.min(1, accStrength[b]);
           }
           spark[b] *= Math.exp(-dt / 0.13);
         }
         // shockwave + neighbourhood shove: reserved for REAL kicks — a
         // walking-bass note (strength ~0.6) pulses the orb but no ring
-        if (ba.kickNow && ba.kickStrength > 0.85 && rings.length < 4 &&
+        if (kickNow && kickStrength > 0.85 && rings.length < 4 &&
             !rings.some((g) => g.age < 0.12)) {
           rings.push({ x: px[0], y: py[0], band: 0, age: 0, seed: ph1[0] });
           for (let j = 1; j < N; j++) {
@@ -240,7 +326,6 @@
 
       function physics(dt, t, f) {
         const q = f.quiet;
-        const duck = ba.duck;
         for (let i = 0; i < N; i++) {
           // GROOVE: each orb's outline lobes travel at a speed riding its
           // own band's musical line (slow envelope = the bassline rolling,
@@ -254,9 +339,9 @@
           const breathe = 0.10 + 0.07 * Math.sin(t * 0.55 + i * 0.8);
           // sidechain: non-bass orbs dim while a bass hit lands
           const dk = i >= 2 ? 1 - 0.35 * duck : 1;
-          uEnvA[i] = Math.max(ba.shown[i] * dk * (1 - q), breathe * q);
-          uPunA[i] = ba.punch[i] * (1 - q);
-          uHumA[i] = Math.max(ba.hum[i] * (1 - q), breathe * q * 0.5);
+          uEnvA[i] = Math.max(shownArr[i] * dk * (1 - q), breathe * q);
+          uPunA[i] = punch[i] * (1 - q);
+          uHumA[i] = Math.max(humArr[i] * (1 - q), breathe * q * 0.5);
           // TEXTURE: fizz rides the band's real activity (not the
           // contrast-coded display) — hats are constant, so their shimmer
           // is constant, breathing with intensity instead of blinking
@@ -325,14 +410,16 @@
         },
         update(dt, audio, t) {
           if (!sceneT) return;
-          ba.update(dt, audio);
+          ba = audio.bands;
+          if (!ba) return;
+          interpret(dt, audio.f);
           applyEvents(dt);
           physics(dt, t, audio.f);
           for (let i = 0; i < N; i++) uCrA[i] = rad[i];
           pScene.use()
             .v2('uRes', sceneT.w, sceneT.h)
             .f('uTime', t).f('uQuiet', audio.f.quiet).f('uBurst', audio.f.burst)
-            .f('uWarm', ba.warm)
+            .f('uWarm', warm)
             .fv('uCx', px).fv('uCy', py).fv('uCr', uCrA)
             .fv('uEnv', uEnvA).fv('uPun', uPunA).fv('uHum', uHumA)
             .fv('uFiz', uFizA).fv('uSpk', uSpkA)
