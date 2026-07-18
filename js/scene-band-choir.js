@@ -20,10 +20,14 @@
   // how much an onset is allowed to grow the orb — treble shimmers, never balloons
   const PUNCH_SCALE = [0.30, 0.28, 0.22, 0.16, 0.11, 0.07, 0.05, 0.04];
   const FIZZ_W = [0, 0, 0, 0.15, 0.35, 0.6, 0.85, 1.0];
-  // slow expressive size per role: mids (vocals/melody) swell the most
-  const SWELL = [0.06, 0.07, 0.09, 0.12, 0.12, 0.09, 0.05, 0.04];
-  // base radii as a fraction of frame height, scaled to fill in resize()
-  const RAD = [0.150, 0.125, 0.105, 0.090, 0.078, 0.068, 0.058, 0.050];
+  // slow expressive size per role: mids (vocals/melody) swell the most.
+  // orb 1 (bass body) sits in a consistently high-energy spot, so its swell
+  // is trimmed to keep it subordinate to orb 0, the kick anchor.
+  const SWELL = [0.06, 0.035, 0.09, 0.12, 0.12, 0.09, 0.05, 0.04];
+  // base radii as a fraction of frame height, scaled to fill in resize().
+  // orb 0 (kick) is the clear largest — the foundation — and orb 1 is pulled
+  // in so the always-on bassline can't dynamically overshadow the kick.
+  const RAD = [0.178, 0.106, 0.105, 0.090, 0.078, 0.068, 0.058, 0.050];
 
   const SCENE_FRAG = M.FRAG_HEADER + M.GLSL_LIB + `
   uniform vec2 uRes;
@@ -103,6 +107,16 @@
       float glow = exp(-max(d, 0.0) / (R * (0.18 + es * 0.26 + hu * 0.20 + pu * 0.10)));
       col += base * glow * (1.0 - inside) * (0.07 + es * 0.32 + hu * 0.32 + pu * 0.45);
 
+      // orb 0 (the kick) DETONATES: a white-hot core flash + an outsized
+      // halo blast, both keyed to pu (which for band 0 only loads on a real
+      // kick) and quadratic so only the peak of a hit blows white
+      // orb 0 flashes white-hot at its CORE on the kick — kept inside the
+      // orb (no separate halo disc, which read as a hard-edged circle)
+      if (i == 0) {
+        float k2 = pu * pu;
+        col += vec3(1.0, 0.92, 0.78) * inside * k2 * 0.55;
+      }
+
       // treble sparkle: glints twinkle continuously with the fizz level
       // (texture) and burst bright on accents (uSpk spikes)
       if (uSpk[i] > 0.03) {
@@ -149,13 +163,16 @@
     vec2 cc = vUV - 0.5;
     // whole-frame micro-pulse + transient chromatic split on bass hits:
     // small but simultaneous is what makes a kick FELT
+    // a subtle zoom-punch + chroma split on the kick — no whole-frame flash
+    // and no screen ripple (both read as an epileptic hard-edged circle)
     float z = 1.0 - uKick * 0.010;
-    float ab = uKick * 0.0030;
+    float ab = uKick * 0.0028;
+    vec2 uv0 = 0.5 + cc * z;
     vec3 col;
-    col.r = texture(uTex, 0.5 + cc * (z - ab)).r;
-    col.g = texture(uTex, 0.5 + cc * z).g;
-    col.b = texture(uTex, 0.5 + cc * (z + ab)).b;
-    col += texture(uBloom, 0.5 + cc * z).rgb * 0.55;
+    col.r = texture(uTex, uv0 - cc * ab).r;
+    col.g = texture(uTex, uv0).g;
+    col.b = texture(uTex, uv0 + cc * ab).b;
+    col += texture(uBloom, uv0).rgb * (0.55 + uKick * 0.12);
     col *= 1.0 - dot(cc, cc) * 0.55;
     col = aces(col);
     col += (hash12(gl_FragCoord.xy + fract(uT) * 817.0) - 0.5) * 0.022; // grain kills banding
@@ -305,7 +322,12 @@
         for (let b = 0; b < N; b++) {
           if (accentNow[b]) {
             // the hit STRIKES the orb: velocity impulse -> visible bounce
-            rv[b] += (PUNCH_SCALE[b] / 0.30) * 9.0 * accStrength[b] * baseR[b];
+            let imp = (PUNCH_SCALE[b] / 0.30) * 9.0 * accStrength[b] * baseR[b];
+            // the KICK booms ORB 0 harder than any hit — gated on kickNow so
+            // orb 1's own bass notes stay normal, and orb-0-only so the kick
+            // anchor out-booms its coupled neighbour
+            if (kickNow && b === 0) imp *= 1.5;
+            rv[b] += imp;
             if (b >= 5) spark[b] = Math.min(1, accStrength[b]);
           }
           spark[b] *= Math.exp(-dt / 0.13);
@@ -337,8 +359,9 @@
           // displayed energy: in silence the choir relaxes to a slow
           // staggered breathe — never frozen, never black
           const breathe = 0.10 + 0.07 * Math.sin(t * 0.55 + i * 0.8);
-          // sidechain: non-bass orbs dim while a bass hit lands
-          const dk = i >= 2 ? 1 - 0.35 * duck : 1;
+          // sidechain: non-bass orbs recede while a kick lands, so the low
+          // boom dominates the frame by contrast (the cheapest impact)
+          const dk = i >= 2 ? 1 - 0.42 * duck : 1;
           uEnvA[i] = Math.max(shownArr[i] * dk * (1 - q), breathe * q);
           uPunA[i] = punch[i] * (1 - q);
           uHumA[i] = Math.max(humArr[i] * (1 - q), breathe * q * 0.5);
@@ -356,16 +379,21 @@
           // between hits arriving every ~0.28s in a busy mix.
           // SWELL: slow expressive size from the groove line — biggest for
           // the vocal/melody mids, a gentle sway for the bassline
-          let target = baseR[i] * (0.86 + 0.20 * Math.min(uEnvA[i], 0.65)
+          // orb 0 rests large and present (the foundation is always there,
+          // it just detonates on the kick); the others rest small and grow
+          const rest = i === 0 ? 0.98 : 0.86;
+          let target = baseR[i] * (rest + 0.20 * Math.min(uEnvA[i], 0.65)
                                    + SWELL[i] * ba.envSlow[i] * (1 - q)
                                    + 0.08 * uHumA[i]
                                    + (PUNCH_SCALE[i] / 0.30) * 0.20 * uPunA[i]);
-          if (i >= 2) target *= 1 - 0.10 * duck;
+          if (i >= 2) target *= 1 - 0.13 * duck;
           const k = i <= 1 ? 260 : 170, c = i <= 1 ? 11 : 23;
           rv[i] += (k * (target - rr[i]) - c * rv[i]) * dt;
           rr[i] += rv[i] * dt;
-          // overshoot is the point, runaway is not
-          rad[i] = Math.min(baseR[i] * 1.55, Math.max(baseR[i] * 0.6, rr[i]));
+          // overshoot is the point, runaway is not — only orb 0 gets the
+          // taller ceiling so the kick anchor booms biggest
+          const ceil = i === 0 ? 1.7 : 1.55;
+          rad[i] = Math.min(baseR[i] * ceil, Math.max(baseR[i] * 0.6, rr[i]));
         }
         // soft packing: weak home spring + collision repulsion, heavy bass
         // barely budges, light treble scatters and drifts back
@@ -396,8 +424,8 @@
         for (let k = 0; k < rings.length; k++) {
           const g = rings[k], a = g.age;
           ringV[k * 4] = g.x; ringV[k * 4 + 1] = g.y;
-          ringV[k * 4 + 2] = rad[g.band] + 0.40 * a - 0.14 * a * a;
-          ringV[k * 4 + 3] = Math.pow(1 - a / 0.75, 1.8) * 0.4;
+          ringV[k * 4 + 2] = rad[g.band] + 0.46 * a - 0.16 * a * a;
+          ringV[k * 4 + 3] = Math.pow(1 - a / 0.75, 1.8) * 0.62;
           ringB[k] = g.band; ringS[k] = g.seed;
         }
       }
