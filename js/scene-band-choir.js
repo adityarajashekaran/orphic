@@ -209,6 +209,7 @@
       const hitBuf = Array.from({ length: N }, () => []);
       const refr = new Float32Array(N);
       let duck = 0, warm = 0, kickNow = 0, kickStrength = 0;
+      let kickOwn = 0; // 0..1: how much a kick has taken orb 1 over right now
 
       /** Read the neutral per-band measurements and decide what they MEAN for
        *  this scene: kick→two low orbs, per-register accent ownership, punch
@@ -227,6 +228,9 @@
           accStrength[0] = kickStrength;
           accStrength[1] = kickStrength;   // orb 1 piggybacks the kick at FULL
           refr[1] = 0.16; // orb 1 just fired with the kick — no double-hit
+          // the kick completely takes orb 1 over for its duration — during
+          // this it shows nothing of its own, just mimics orb 0's kick
+          kickOwn = Math.max(kickOwn, 0.82 + 0.18 * kickStrength);
           duck = Math.min(1, Math.max(duck, (kickStrength - 0.45) * 1.15));
         } else if (refr[1] <= 0 && ba.energy[1] > RAW_ABS[1] && ba.onset[1] > 0.35) {
           refr[1] = 0.16;
@@ -266,6 +270,7 @@
           punch[b] *= Math.exp(-dt / PUNCH_REL[b]);
         }
         duck *= Math.exp(-dt / 0.10);
+        kickOwn *= Math.exp(-dt / 0.13); // hand orb 1 back its independence
         // dim-idle display curve: the neutral env sits ~0.5 at a band's own
         // average; this scene wants "at your average = dim", so only surges
         // above the band's norm brighten. Contrast-code against the mean so
@@ -282,9 +287,11 @@
           humArr[b] = Math.min(1, ba.envSlow[b] * ba.tonal[b] * 2.5);
         }
         // orb 1 (bass body) rides at ~half its general brightness/size so the
-        // always-on bassline stays quiet — its full energy is reserved for
-        // when it piggybacks a kick (handled above, at full strength)
-        shownArr[1] *= ORB1_GAIN; humArr[1] *= ORB1_GAIN;
+        // always-on bassline stays quiet; and while a kick owns it, its own
+        // energy is blanked entirely (1 - kickOwn) so it purely mimics the
+        // kick — its full energy is reserved for that coupled moment
+        const own1 = Math.max(0, 1 - kickOwn);
+        shownArr[1] *= ORB1_GAIN * own1; humArr[1] *= ORB1_GAIN * own1;
         warm += ((ba.env[0] + ba.env[1]) * 0.5 * (1 - f.quiet) - warm) * (1 - Math.exp(-dt / 1.0));
       }
 
@@ -359,10 +366,13 @@
       function physics(dt, t, f) {
         const q = f.quiet;
         for (let i = 0; i < N; i++) {
+          // while a kick owns orb 1, freeze its own motion/swell so it shows
+          // nothing of its own (own1 = 1 for every other orb, always)
+          const own1 = i === 1 ? Math.max(0, 1 - kickOwn) : 1;
           // GROOVE: each orb's outline lobes travel at a speed riding its
           // own band's musical line (slow envelope = the bassline rolling,
           // the melody swelling) — continuous flow, never a jerk
-          const sp = (0.22 + ba.envSlow[i] * 1.7 + ba.env[i] * 0.5) * (1 - q * 0.7);
+          const sp = (0.22 + ba.envSlow[i] * 1.7 + ba.env[i] * 0.5) * (1 - q * 0.7) * own1;
           ph1[i] += dt * sp * (i % 2 === 0 ? 1 : -1) * (1 + i * 0.07);
           ph2[i] += dt * sp * 0.7 * (i % 2 === 0 ? -1 : 1);
 
@@ -393,7 +403,7 @@
           // it just detonates on the kick); the others rest small and grow
           const rest = i === 0 ? 0.98 : 0.86;
           let target = baseR[i] * (rest + 0.20 * Math.min(uEnvA[i], 0.65)
-                                   + SWELL[i] * ba.envSlow[i] * (1 - q)
+                                   + SWELL[i] * ba.envSlow[i] * (1 - q) * own1
                                    + 0.08 * uHumA[i]
                                    + (PUNCH_SCALE[i] / 0.30) * 0.20 * uPunA[i]);
           if (i >= 2) target *= 1 - 0.13 * duck;
