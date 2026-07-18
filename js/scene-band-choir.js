@@ -227,7 +227,9 @@
           accentNow[0] = accentNow[1] = 1;
           accStrength[0] = kickStrength;
           accStrength[1] = kickStrength;   // orb 1 piggybacks the kick at FULL
-          refr[1] = 0.16; // orb 1 just fired with the kick — no double-hit
+          // after a kick, orb 1 rests for 0.4s before it may fire its own bass
+          // note again — a clear downtime so it doesn't pop straight back in
+          refr[1] = 0.4;
           // the kick completely takes orb 1 over for its duration — during
           // this it shows nothing of its own, just mimics orb 0's kick
           kickOwn = Math.max(kickOwn, 0.82 + 0.18 * kickStrength);
