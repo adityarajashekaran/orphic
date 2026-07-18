@@ -20,10 +20,14 @@
   // how much an onset is allowed to grow the orb — treble shimmers, never balloons
   const PUNCH_SCALE = [0.30, 0.28, 0.22, 0.16, 0.11, 0.07, 0.05, 0.04];
   const FIZZ_W = [0, 0, 0, 0.15, 0.35, 0.6, 0.85, 1.0];
+  // how much orb 1's GENERAL energy is dialed down (brightness, size, solo
+  // bass-note pops). Its full energy is reserved for piggybacking a kick, so
+  // a kick lights both low orbs fully and reads as one dominant low event.
+  const ORB1_GAIN = 0.5;
   // slow expressive size per role: mids (vocals/melody) swell the most.
   // orb 1 (bass body) sits in a consistently high-energy spot, so its swell
   // is trimmed to keep it subordinate to orb 0, the kick anchor.
-  const SWELL = [0.06, 0.035, 0.09, 0.12, 0.12, 0.09, 0.05, 0.04];
+  const SWELL = [0.06, 0.02, 0.09, 0.12, 0.12, 0.09, 0.05, 0.04];
   // base radii as a fraction of frame height, scaled to fill in resize().
   // orb 0 (kick) is the clear largest — the foundation — and orb 1 is pulled
   // in so the always-on bassline can't dynamically overshadow the kick.
@@ -221,7 +225,7 @@
         if (kickNow) {
           accentNow[0] = accentNow[1] = 1;
           accStrength[0] = kickStrength;
-          accStrength[1] = kickStrength * 0.85;
+          accStrength[1] = kickStrength;   // orb 1 piggybacks the kick at FULL
           refr[1] = 0.16; // orb 1 just fired with the kick — no double-hit
           duck = Math.min(1, Math.max(duck, (kickStrength - 0.45) * 1.15));
         } else if (refr[1] <= 0 && ba.energy[1] > RAW_ABS[1] && ba.onset[1] > 0.35) {
@@ -232,8 +236,10 @@
           if (buf.length > 12) buf.shift();
           const sorted = buf.slice().sort((x, y) => x - y);
           const bar = Math.max(0.72, 0.85 * sorted[Math.floor(sorted.length / 2)]);
-          if (strength >= bar) { accentNow[1] = 1; accStrength[1] = strength; }
-          // orb 0 deliberately left untouched — the link only runs upward
+          // orb 1's OWN bass notes fire at half strength — its general energy
+          // is dialed down so the kick (which lights it fully) dominates. orb
+          // 0 deliberately left untouched — the link only runs upward.
+          if (strength >= bar) { accentNow[1] = 1; accStrength[1] = strength * ORB1_GAIN; }
         }
         // upper bands: ownership per register (mids 2-4, treble 5-7), then an
         // accent bar just below the band's own typical hit so a steady
@@ -275,6 +281,10 @@
           shownArr[b] = Math.max(0, Math.min(1, de[b] * 0.55 + (de[b] - meanDe) * 0.6 + 0.10));
           humArr[b] = Math.min(1, ba.envSlow[b] * ba.tonal[b] * 2.5);
         }
+        // orb 1 (bass body) rides at ~half its general brightness/size so the
+        // always-on bassline stays quiet — its full energy is reserved for
+        // when it piggybacks a kick (handled above, at full strength)
+        shownArr[1] *= ORB1_GAIN; humArr[1] *= ORB1_GAIN;
         warm += ((ba.env[0] + ba.env[1]) * 0.5 * (1 - f.quiet) - warm) * (1 - Math.exp(-dt / 1.0));
       }
 
