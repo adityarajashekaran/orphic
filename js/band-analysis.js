@@ -97,7 +97,7 @@
           this.lowRms = best; this.lowRef = kickRef;
           const bar = Math.max(kickRef * 1.6, KICK_ABS);
           if (kickRefr <= 0 && best > bar) {
-            kickRefr = 0.18;
+            kickRefr = 0.11;
             this.lowTransient = Math.min(1, Math.max(0.4, 0.45 + 0.5 * Math.log2(best / bar)));
           }
           const tail = Math.sqrt(Math.max(0, ring[L - 1] - ring[L - 1 - RMSW]) / RMSW);
@@ -107,7 +107,7 @@
         // fallback for synthetic/driver audio (steady sines carry no
         // transients): a bassFast level-crossing stands in as a low transient
         if (kickRefr <= 0 && prevBassFast < 0.55 && f.bassFast >= 0.55) {
-          kickRefr = 0.18;
+          kickRefr = 0.11;
           this.lowTransient = Math.min(1, 0.55 + f.bassFast * 0.45);
         }
         prevBassFast = f.bassFast;

@@ -201,7 +201,7 @@
       // (the engine reports measurements; deciding what's an "accent", which
       // orbs a kick drives, when to duck, and how to shape the display for
       // dim-idle contrast all live HERE, not in the shared engine)
-      const PUNCH_REL = [0.16, 0.15, 0.14, 0.13, 0.12, 0.11, 0.10, 0.09];
+      const PUNCH_REL = [0.10, 0.11, 0.14, 0.13, 0.12, 0.11, 0.10, 0.09];
       const RAW_ABS = [0.12, 0.12, 0.11, 0.11, 0.09, 0.08, 0.07, 0.055];
       const accentNow = new Uint8Array(N), accStrength = new Float32Array(N);
       const punch = new Float32Array(N), shownArr = new Float32Array(N);
