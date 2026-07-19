@@ -33,6 +33,8 @@ to a gentle synthetic groove.
 
 **[⬇ Download for macOS (Apple Silicon)](https://github.com/soulaflare/orphic/releases/latest)** — needs macOS 14.2+; first launch needs a [one-time Gatekeeper step](#signing--distribution). Or [run it in a browser](#run-it--web) with no install.
 
+_Read the story behind ORPHIC at [horizonfall.com/projects/orphic](https://horizonfall.com/projects/orphic)._
+
 ## Gallery
 
 <table>
@@ -259,3 +261,7 @@ separate commercial license. See [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md);
 terms are available on request via <https://github.com/soulaflare/orphic>.
 
 Copyright © 2026 Aditya Rajashekaran.
+
+---
+
+Part of [horizonfall.com](https://horizonfall.com). More on ORPHIC, and the rest of what I've built, at **[horizonfall.com/projects/orphic](https://horizonfall.com/projects/orphic)**.
