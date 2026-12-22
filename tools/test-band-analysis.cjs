@@ -191,6 +191,15 @@ if (mine()) { // strummed and picked guitar with no drums: next to nothing may f
   if (!ok) failed++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} guitar without drums (${got.kicks} kicks, ${got.snares} snares in 112 s)`);
 }
+
+if (mine()) { // a plucked bass with no drums: a few notes may pass for kicks, not most
+  const { makeBass, SEC } = require('./guitar.cjs');
+  let heard = 0;
+  for (let i = 1; i <= 6; i++) heard += drums(makeBass(i), { sr: 44100 }).kicks.length;
+  const ok = heard <= 35; // (79 before a doubtful kick needed a beat around it)
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} plucked bass without drums (${heard} kicks in ${6 * SEC} s)`);
+}
 if (mine()) { // the synthetic stand-in must stay off for real audio, on for screenshot mode
   const bassFast = t => Math.max(0, Math.sin(t * 4)) * 0.8;
   const real = kicks(silence(), { bassFast }).length, synth = kicks(silence(), { bassFast, synthetic: true }).length;

@@ -64,6 +64,7 @@ Each looked better on the tapped songs and was worse or no better on songs held 
 - Counting hand-tapped songs three times as much.
 - Averaging several kick networks.
 - Training the kick networks on guitar: fewer false nudges, but more false kicks on bass alone and slightly fewer real ones.
+- Training the kick networks on a drumless song with plucked acoustic bass: more false punches on the tapped songs, and the unheard half of that song hardly improved. Asking for a clearer score while no beat is going did far more (`KICK_ALONE` in `js/band-analysis.js`).
 
 The snare networks are the average of three runs. That is for steadiness: one single run missed every snare that played alone.
 

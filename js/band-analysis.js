@@ -101,6 +101,12 @@
   const SURE = 2.5;          // early score that fires at once
   const LIKELY = 0.3;        // late score that counts as a kick...
   const CERTAIN = 1.8;       // ...and the score where it punches at full strength
+  // a plucked bass string can sound like a kick. With no beat going it probably is one,
+  // so a doubtful hit doesn't count until two sure drums have landed close together
+  const KICK_ALONE = 2;      // late score needed then
+  // What makes a drum sure: a snare, or a kick with some treble in it, which a bass
+  // string has next to none of (share of the mix, 2.5-12 kHz), or one beyond question
+  const DRUM_AIR = 0.03, DRUM_CLEAR = 5;
   // Soft kicks: compared with this song's usual kick, both the knock and the body are weak
   const SOFT = 0.75;         // ...under this share of it
   const SOFT_OUT = 0.3;      // reported strength (a main kick never goes below 0.4)
@@ -294,6 +300,9 @@
     let since = REFR_HOPS;         // hops since the last event's attack
     const ear = makeKickEar(), snares = makeSnareDetector(ear);
     let peak = 0, earlyPeak = 0, fired = false; // the event being judged
+    let drum1 = Infinity, drum2 = Infinity;    // hops since the last two sure drums
+    const BEAT_HOPS = Math.round(BEAT_T / LOW_HOP);
+    const sureDrum = () => { drum2 = drum1; drum1 = 0; };
     let earlyLevel = 0, lateLevel = 0; // how big this song's kicks are at each judgement
     let mixLevel = 0, hush = 0;        // how loud the song is
     let knockLevel = 0, bodyLevel = 0; // what its main kicks add above and below 110 Hz
@@ -319,10 +328,14 @@
       hist[histIdx] = e;
       atkHist[histIdx] = atk;
       histIdx = (histIdx + 1) % BACK_HOPS;
-      since++;
+      since++; drum1++; drum2++;
+      const beat = drum2 <= BEAT_HOPS;
       mixLevel = Math.max(mix, mixLevel * kMix);
       hush = mix < 0.002 ? hush + 1 : 0;
-      if (hush > QUIET_HOPS) mixLevel = earlyLevel = lateLevel = knockLevel = bodyLevel = 0;
+      if (hush > QUIET_HOPS) {
+        mixLevel = earlyLevel = lateLevel = knockLevel = bodyLevel = 0;
+        drum1 = drum2 = Infinity;
+      }
       let out = 0;
       if (since <= ear.lateAt) {
         // judged at fixed times into the attack: doing it whenever a frame
@@ -331,13 +344,14 @@
         if (since === ear.earlyAt) {
           earlyPeak = peak;
           // (one that looks soft so far waits for the closer look)
-          fired = ear.early(since, mixLevel) > SURE && ear.added(since, 2, 3) >= SOFT * knockLevel;
+          fired = beat && ear.early(since, mixLevel) > SURE && ear.added(since, 2, 3) >= SOFT * knockLevel;
           if (fired) out = strength(peak, earlyLevel, 0);
         }
         if (since === ear.lateAt) {
+          const z = ear.late(since, mixLevel);
+          if (z > DRUM_CLEAR || (z > KICK_ALONE && ear.added(since, 6, 7) > DRUM_AIR * mixLevel)) sureDrum();
           if (!fired) {
-            const z = ear.late(since, mixLevel);
-            fired = z > LIKELY;
+            fired = z > (beat ? LIKELY : KICK_ALONE);
             if (fired) out = strength(peak, lateLevel, Math.max(0, (CERTAIN - z) / (CERTAIN - LIKELY)));
           }
           if (fired) {
@@ -412,7 +426,9 @@
           const end = need - 1 - k * hop;
           ear.push(td, o + end + 1 - hop, hop, sr);
           onHop(td, o + end + 1 - hop, hop, sr);
-          this.snare = Math.max(this.snare, snares.step());
+          const crack = snares.step();
+          if (crack) sureDrum();
+          if (crack > this.snare) this.snare = crack;
           const e = Math.sqrt(Math.max(0, cum[end] - cum[end - rmsN]) / rmsN);
           if (e > this.rms) this.rms = e;
           const atk = Math.sqrt(Math.max(0, atkCum[end] - atkCum[end - atkN]) / atkN);

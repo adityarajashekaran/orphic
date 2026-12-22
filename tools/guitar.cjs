@@ -36,4 +36,21 @@ function make(id) {
   let top = 0; for (const v of p) top = Math.max(top, Math.abs(v)); const g = Math.pow(10, R(-18, -1) / 20) / top; for (let i = 0; i < p.length; i++) p[i] *= g;
   return p;
 }
-module.exports = { make, SEC };
+/** Plucked acoustic bass, alone: every note starts with a finger's knock. No drums either. */
+function makeBass(id) {
+  let r = id * 7919 + 1;
+  const R = () => (r = r * 16807 % 2147483647) / 2147483647;
+  const p = new Float32Array(SEC * sr), bright = 0.5 + R() * 0.9, knock = 0.1 + R() * 0.5, step = 0.28 + R() * 0.3;
+  for (let t = 0.5; t < SEC - 1; t += step * (R() < 0.3 ? 2 : 1)) {
+    const f = 41 * Math.pow(2, Math.floor(R() * 20) / 12), gain = 0.25 + R() * 0.2, ring = 0.25 + R() * 0.5, ph = R() * 6, o = Math.round(t * sr);
+    let finger = 0;
+    for (let i = 0; i < 1.2 * sr && o + i < p.length; i++) {
+      const u = i / sr; let v = 0;
+      for (let h = 1; h <= 9; h++) v += Math.sin(TP * f * h * u + ph * h) * Math.pow(h, bright * 0.5 - 1.6) * Math.exp(-u * (1 + h * 0.7) / ring);
+      finger += (R() * 2 - 1 - finger) * 0.06;
+      p[o + i] += gain * Math.min(1, u / 0.004) * (v + knock * 4 * finger * Math.exp(-u / 0.018));
+    }
+  }
+  return p;
+}
+module.exports = { make, makeBass, SEC };
