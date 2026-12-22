@@ -11,7 +11,8 @@
  * transients to punch and drones to glow. Orbs sit on soft physics: when one
  * swells it shoves its neighbours aside and they drift home.
  * When the song holds back, the choir draws together and tightens; when it
- * returns they spring apart.
+ * returns they spring apart. If they were held tight, the first hit is a DROP:
+ * all eight swell as one and a wave of their colours crosses the frame.
  */
 (function () {
   'use strict';
@@ -40,6 +41,7 @@
   uniform vec2 uRes;
   uniform float uTime, uQuiet, uBurst, uWarm;
   uniform float uTense;     // 0..1: the song is holding back, the choir draws in
+  uniform vec3 uWave;       // a drop's wave: radius, thickness, alpha
   uniform float uLift;      // -0.5 the song's thinnest passage .. 0.5 its fullest
   uniform float uCx[8], uCy[8], uCr[8];
   uniform float uEnv[8], uPun[8], uHum[8], uFiz[8], uSpk[8];
@@ -165,6 +167,20 @@
       col += CPAL[0] * (rim * 0.95 + body * 0.16) * gh.w;
     }
 
+    // THE DROP: one wide, soft wave through the whole choir, taking each orb's
+    // colour as it crosses that part of the frame. No edge and no white-out
+    if (uWave.z > 0.005) {
+      vec2 q = p - vec2(aspect * 0.5, 0.5);
+      float ang = atan(q.y, q.x);
+      float dr = length(q) - uWave.x * (1.0 + 0.035 * sin(ang * 3.0 + uTime * 0.7) + 0.025 * sin(ang * 5.0 - uTime));
+      float at = clamp(vUV.x, 0.0, 1.0) * 7.0;
+      int a = int(min(at, 6.0));
+      vec3 hue = mix(CPAL[a], CPAL[a + 1], at - float(a));
+      float crest = exp(-dr * dr / (uWave.y * uWave.y));
+      float wake = dr < 0.0 ? exp(dr / (uWave.y * 5.0)) : 0.0; // the light it leaves behind
+      col += (mix(hue, vec3(1.0), 0.22) * crest * 0.95 + hue * wake * 0.22) * uWave.z;
+    }
+
     // shockwave rings from bass onsets — they inherit a lobed outline so
     // they read as pressure waves, not compass circles
     for (int k = 0; k < 4; k++) {
@@ -242,10 +258,13 @@
       // together, hits included, so a punch keeps its proportions in both.
       const SIZE_THIN = 0.86, SIZE_FULL = 1.06; // (any fuller and orb 0 runs off the frame)
       let size = 1;
-      // HOLDING BACK. The longer the song holds back the tighter
+      // HOLDING BACK, then the drop. The longer the song holds back the tighter
       // the choir stands, and it lets go the moment the music returns.
       const DRAW_IN = 0.45, SHRINK = 0.15; // share of their spacing, of their size
-      let tense = 0, letGo = 0, width = 1;
+      const WAVE_LIFE = 1.5;  // s
+      const tension = M.makeTension();
+      let tense = 0, letGo = 0, wave = null, glow = 0, width = 1;
+      const waveV = new Float32Array(3);
       let kickOwn = 0; // 0..1: how much a kick has taken orb 1 over right now
 
       /** Read the neutral per-band measurements and decide what they MEAN for
@@ -257,6 +276,7 @@
         beat.update(dt, ba);
         nudge = beat.nudge;
         kickNow = beat.hit > 0 ? 1 : 0;
+        tension.update(dt, ba, beat.hit);
         if (kickNow) kickStrength = beat.hit; // (kept until the next hit)
         accentNow.fill(0); accStrength.fill(0);
         // low pair, one-way coupling: a kick (orb 0) is a broadband low thump
@@ -419,6 +439,20 @@
           }
           spark[b] *= Math.exp(-dt / 0.13);
         }
+        // out of the tight cluster, everything at once
+        const drop = tension.drop;
+        if (drop) {
+          for (let b = 0; b < N; b++) {
+            rv[b] = Math.max(0, rv[b]) + (b < 2 ? 7 : 13) * drop * baseR[b];
+            punch[b] = Math.max(punch[b], 0.8 * drop);
+            if (b >= 5) spark[b] = 1;
+            // apart, then they drift home: the light ones scatter, the bass stands
+            vx[b] += (hx[b] - hx[0]) * 0.16 * drop;
+            vy[b] += (b % 2 === 0 ? -1 : 1) * 0.045 * b * drop;
+          }
+          wave = { age: 0, power: drop };
+          letGo = 1;
+        }
         // shockwave + neighbourhood shove: reserved for REAL kicks — a
         // walking-bass note (strength ~0.6) pulses the orb but no ring
         if (kickNow && kickStrength > 0.85 && rings.length < 4 &&
@@ -436,13 +470,21 @@
       function physics(dt, t, f) {
         const q = f.quiet;
         size = SIZE_THIN + (SIZE_FULL - SIZE_THIN) * (ba.lift * (1 - q) + 0.5 * q);
-        // (the curve makes small dips in the music show too)
-        const pull = Math.pow(Math.max(0, ba.hold, ba.trend * (1 - ba.lift)), 0.75) * (1 - q);
         const was = tense;
-        tense += (pull - tense) * (1 - Math.exp(-dt / (pull > tense ? 0.55 : 0.10)));
+        tense = tension.tight;
         // letting go: a firm push home for a moment, instead of the usual drift
         letGo = Math.min(1, letGo * Math.exp(-dt / 0.45) + Math.max(0, was - tense) * 2.5);
         const homing = 9 + 30 * letGo, drag = 4 + 5 * letGo;
+        if (wave && (wave.age += dt) > WAVE_LIFE) wave = null;
+        const lit = wave && wave.age < 0.5 ? wave.power : 0;
+        glow += (lit - glow) * (1 - Math.exp(-dt / (lit > glow ? 0.10 : 1.2)));
+        waveV.fill(0);
+        if (wave) {
+          const a = wave.age / WAVE_LIFE;
+          waveV[0] = 0.10 + width * 0.66 * a * (2 - a); // slows as it spreads
+          waveV[1] = 0.025 + 0.075 * a;
+          waveV[2] = Math.pow(1 - a, 1.6) * wave.power * 0.75;
+        }
         for (let i = 0; i < N; i++) {
           // while a kick owns orb 1, freeze its own motion/swell so it shows
           // nothing of its own (own1 = 1 for every other orb, always)
@@ -558,8 +600,8 @@
           pScene.use()
             .v2('uRes', sceneT.w, sceneT.h)
             .f('uTime', t).f('uQuiet', audio.f.quiet).f('uBurst', audio.f.burst)
-            .f('uWarm', warm).f('uLift', (ba.lift - 0.5) * (1 - audio.f.quiet) - 0.12 * tense)
-            .f('uTense', tense)
+            .f('uWarm', warm).f('uLift', (ba.lift - 0.5) * (1 - audio.f.quiet) - 0.12 * tense + 0.35 * glow)
+            .f('uTense', tense).v3('uWave', waveV[0], waveV[1], waveV[2])
             .fv('uCx', px).fv('uCy', py).fv('uCr', uCrA)
             .fv('uEnv', uEnvA).fv('uPun', uPunA).fv('uHum', uHumA)
             .fv('uFiz', uFizA).fv('uSpk', uSpkA)

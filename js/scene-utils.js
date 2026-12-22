@@ -94,6 +94,44 @@
     };
   };
 
+  /** Tension and release. `tight` (0..1) follows how far the song is holding back and
+   *  is fullest when it stops altogether; it lets go within a tenth of a second.
+   *  `drop` (0..1, one frame) is the first main hit out of a tight spell, and nothing
+   *  else: a break the drums play through never arms it. Call update() after makeBeat's. */
+  M.makeTension = function () {
+    const TIGHT = 0.45;     // tight enough to count
+    const ARM = 0.75;       // s, weighted by tightness, without a main hit
+    const FULL = 1.8;       // ..and for the biggest drop
+    const LATE = 0.35;      // s after letting go that a hit still belongs to it
+    const STOP_MAX = 5;     // s: a longer silence is the end of the song, not a pause
+    const MAIN_HIT = 0.35;  // softer kicks neither release it nor break the spell
+    let armed = 0, loose = 0, still = 0, sounded = 0;
+    return {
+      tight: 0, drop: 0,
+      update(dt, bands, hit) {
+        const q = bands.quiet;
+        // (the curve makes small dips in the music show too)
+        let pull = Math.pow(Math.max(0, bands.hold, bands.trend * (1 - bands.lift)), 0.75) * (1 - q);
+        if (q > 0.3) {
+          still += dt;
+          if (still > STOP_MAX) sounded = armed = 0;
+          else if (sounded > 2) pull = 1;
+        } else { still = 0; sounded += dt; }
+        this.tight += (pull - this.tight) * (1 - Math.exp(-dt / (pull > this.tight ? 0.55 : 0.10)));
+
+        if (this.tight > TIGHT) { armed += dt * this.tight; loose = 0; }
+        else if ((loose += dt) > LATE) armed = 0;
+        this.drop = 0;
+        if (hit < MAIN_HIT) return;
+        if (armed >= ARM) {
+          this.drop = Math.min(1, 0.65 + 0.35 * (armed - ARM) / (FULL - ARM));
+          this.tight *= 0.25; // it all lets go on the hit
+        }
+        armed = 0;
+      },
+    };
+  };
+
   /** HITS THAT LINGER. The engine reports a hit for exactly one frame; this
    *  turns each kind into a value that jumps up and fades, ready to draw.
    *    const hits = M.makeHits({ kick: 0.2 });  // fade times in s, all optional

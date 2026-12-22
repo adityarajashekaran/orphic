@@ -188,6 +188,28 @@ if (mine()) {
   const w = { ORPHIC: {} };
   new Function('window', require('fs').readFileSync(require('path').join(__dirname, '../js/scene-utils.js'), 'utf8'))(w);
   const M = w.ORPHIC, still = () => ({ lowTransient: 0, snareTransient: 0, attack: 0, drop: 0, energy: new Float32Array(8).fill(0.5), onset: new Float32Array(8), noteOnset: new Float32Array(12) });
+  /** the song holds back from 4 s to `end` (or stops dead), hits land at `at` */
+  const drops = (end, at, fps, stop) => {
+    const T = M.makeTension(), got = [], left = at.slice();
+    for (let i = 0; i < 16 * fps; i++) {
+      const t = i / fps, away = t > 4 && t < end;
+      const b = { hold: away && !stop ? 0.9 : 0, trend: 0, lift: 0.5, quiet: away && stop ? 1 : 0 };
+      let hit = 0;
+      while (left.length && left[0] <= t) { left.shift(); hit = 0.9; }
+      T.update(1 / fps, b, hit);
+      if (T.drop) got.push(t.toFixed(1));
+    }
+    return got.join(' ');
+  };
+  const steps = (a, b, s) => Array.from({ length: Math.round((b - a) / s) + 1 }, (_, i) => a + i * s);
+  const beatsFrom = t => steps(0, 3.5, 0.5).concat(steps(t, 15, 0.5));
+  for (const fps of [30, 60, 120]) {
+    test(`drop: the first hit after a quiet spell, ${fps} fps`, drops(7, beatsFrom(7), fps) === '7.0', drops(7, beatsFrom(7), fps) || 'none');
+    test(`drop: the first hit after a full stop, ${fps} fps`, drops(6, beatsFrom(6), fps, true) === '6.0', drops(6, beatsFrom(6), fps, true) || 'none');
+    test(`drop: not when the drums play through the break, ${fps} fps`, !drops(8, steps(0, 15, 0.5), fps), drops(8, steps(0, 15, 0.5), fps) || 'none');
+    test(`drop: not on a hit long after the music returned, ${fps} fps`, !drops(7, beatsFrom(8), fps), drops(7, beatsFrom(8), fps) || 'none');
+    test(`drop: not when a new song starts, ${fps} fps`, !drops(11, beatsFrom(11), fps, true), drops(11, beatsFrom(11), fps, true) || 'none');
+  }
   /** plays [[time, 'k' kick | 's' snare | 'q' soft kick], ...], returns the beats */
   const beats = (list, fps) => {
     const beat = M.makeBeat(), got = [], left = list.slice();
