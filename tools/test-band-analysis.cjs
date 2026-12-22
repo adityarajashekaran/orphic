@@ -178,6 +178,13 @@ SR = 48000;
     if (ok) console.log(`ok   ${-db} dB quieter section`);
   }
 }
+{ // strummed and picked guitar with no drums: next to nothing may fire
+  const { make } = require('./guitar.cjs'), got = { kicks: 0, snares: 0 };
+  for (let id = 9000; id < 9008; id++) { const d = drums(make(id), { sr: 44100 }); got.kicks += d.kicks.length; got.snares += d.snares.length; }
+  const ok = got.kicks + got.snares <= 4;
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} guitar without drums (${got.kicks} kicks, ${got.snares} snares in 112 s)`);
+}
 { // the synthetic stand-in must stay off for real audio, on for screenshot mode
   const bassFast = t => Math.max(0, Math.sin(t * 4)) * 0.8;
   const real = kicks(silence(), { bassFast }).length, synth = kicks(silence(), { bassFast, synthetic: true }).length;

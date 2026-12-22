@@ -90,8 +90,12 @@
   const SNARE_RISE = 1.3;    // nominate when the crack (400 Hz-6 kHz) beats its recent loudest by this
   const SNARE_WEAK = 1.10;   // ...or, under busy vocals, by only this: but a clear one restarts it
   const SNARE_FLOOR = 0.03;  // ...and is at least this share of the song's loudness
-  const SNARE_LIKELY = 0.8;  // late score that counts as a snare
+  const SNARE_LIKELY = 0.4;  // late score that counts as a snare
   const SNARE_REFR = 0.080;  // no two snares closer than this
+  // a hard guitar strum can sound like a snare. With no beat going, it probably is one
+  const SNARE_ALONE = 3;     // late score needed then
+  const BEAT_T = 4;          // s; a beat is going if there was a sure drum within this
+  const SNARE_HALF_T = 1.5;  // s, half-life of the loudness snares are judged against
   const KICK_LEARN = 0.3;    // how far each kick moves the song's learned kick level
   // how fast the memory of the song's loudness fades. Longer (30 s) judged a quiet
   // section against the loud one before it, and threw out its clearest drums
@@ -203,16 +207,20 @@
   function makeSnareDetector(ear) {
     const BACK = 30, GAP = 5, crackHist = new Float32Array(BACK + 1);
     const REFR = Math.round(SNARE_REFR / LOW_HOP), { earlyAt, lateAt } = ear.snare;
-    const kMix = Math.pow(0.5, LOW_HOP / MIX_HALF_T), QUIET_HOPS = Math.round(QUIET_T / LOW_HOP);
+    const kMix = Math.pow(0.5, LOW_HOP / SNARE_HALF_T), QUIET_HOPS = Math.round(QUIET_T / LOW_HOP);
+    const BEAT_HOPS = Math.round(BEAT_T / LOW_HOP);
     let idx = 0, since = REFR, fired = false, weak = false, level = 0, usual = 0, peak = 0, hush = 0;
-    return function step() {
+    let sinceDrum = Infinity; // hops since the latest sure drum
+    const heardDrum = () => { sinceDrum = 0; };
+    function step() {
+      sinceDrum++;
       let crack = 0, all = 0;
       for (let b = 0; b < 3; b++) crack += ear.at(b, 4, 6) / 3;
       for (let b = 0; b < 10; b++) all += ear.at(b, 0, 7) / 10;
       crack = Math.sqrt(crack); all = Math.sqrt(all);
       level = Math.max(all, level * kMix);
       hush = all < 0.002 ? hush + 1 : 0;
-      if (hush > QUIET_HOPS) level = usual = 0;
+      if (hush > QUIET_HOPS) { level = usual = 0; sinceDrum = Infinity; }
       let before = 0; // loudest crack from BACK to GAP hops ago
       for (let b = GAP; b <= BACK; b++) before = Math.max(before, crackHist[(idx - b + 2 * (BACK + 1)) % (BACK + 1)]);
       crackHist[idx] = crack; idx = (idx + 1) % (BACK + 1);
@@ -223,12 +231,13 @@
         peak = Math.max(peak, crack);
         let out = 0;
         if (since === earlyAt && ear.snare.early(since, level) > SURE) {
-          fired = true; out = strength(peak, usual, 0);
+          fired = true; out = strength(peak, usual, 0); heardDrum();
         }
         if (since === lateAt) {
           if (!fired) {
             const z = ear.snare.late(since, level);
-            fired = z > SNARE_LIKELY;
+            fired = z > (sinceDrum <= BEAT_HOPS ? SNARE_LIKELY : SNARE_ALONE);
+            if (z > SNARE_ALONE) heardDrum();
             if (fired) out = strength(peak, usual, Math.max(0, (CERTAIN - z) / (CERTAIN - SNARE_LIKELY)));
           }
           if (fired) usual += (peak - usual) * (usual ? KICK_LEARN : 1);
@@ -240,7 +249,8 @@
         since = 0; peak = crack; fired = false; weak = !clear;
       }
       return 0;
-    };
+    }
+    return { step, heardDrum };
   }
 
   /** Low-frequency transient detector.
@@ -264,7 +274,7 @@
     const atkHist = new Float32Array(BACK_HOPS); // same, for the attack band
     let histIdx = 0, owed = 0, ref = 0.01;
     let since = REFR_HOPS;         // hops since the last event's attack
-    const ear = makeKickEar(), snareStep = makeSnareDetector(ear);
+    const ear = makeKickEar(), snares = makeSnareDetector(ear);
     let peak = 0, earlyPeak = 0, fired = false; // the event being judged
     let earlyLevel = 0, lateLevel = 0; // how big this song's kicks are at each judgement
     let mixLevel = 0, hush = 0;        // how loud the song is
@@ -383,12 +393,13 @@
         for (let k = n - 1; k >= 0; k--) { // oldest hop first
           const end = need - 1 - k * hop;
           ear.push(td, o + end + 1 - hop, hop, sr);
-          this.snare = Math.max(this.snare, snareStep());
+          this.snare = Math.max(this.snare, snares.step());
           const e = Math.sqrt(Math.max(0, cum[end] - cum[end - rmsN]) / rmsN);
           if (e > this.rms) this.rms = e;
           const atk = Math.sqrt(Math.max(0, atkCum[end] - atkCum[end - atkN]) / atkN);
           const mix = Math.sqrt(Math.max(0, mixCum[end] - mixCum[end - rmsN]) / rmsN);
           const s = step(e, atk, mix);
+          if (s > SOFT_OUT) snares.heardDrum(); // a soft kick is too unsure to count
           if (s > this.strength) this.strength = s;
         }
         this.ref = ref;
