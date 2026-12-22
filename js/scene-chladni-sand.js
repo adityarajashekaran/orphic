@@ -6,6 +6,12 @@
  *
  *   HARMONY draws the figure. Each pitch class owns one mode of the plate, and a
  *     chord is those modes interfering. When a chord comes back, so does its shape.
+ *   EVERY SOUND HAS A PLACE, the same one always: bass at the heart, voice and guitars in
+ *     the middle rings, hats at the rim. While it sounds, its ring swells, glows and
+ *     dances, so you can watch any one thing you hear.
+ *   THE LINES ARE THE SOUND, drawn in light: they bend the moment it changes. Sand is
+ *     heavy and follows, so the light is now and the sand is just before.
+ *   A NOTE lights its own shape as it is struck.
  *   A KICK is a wave of leaping sand from the centre; a SNARE makes the lines ring;
  *     hats and air catch the light on single grains.
  *   HOLDING BACK: the camera sinks in, the sand draws into razor lines, light drains.
@@ -25,6 +31,29 @@
   const MODES = [[1, 3], [2, 3], [1, 4], [2, 4], [3, 4], [1, 5], [2, 5], [3, 5], [1, 6], [2, 6], [4, 5], [3, 6]];
   const WAVES = 4, WAVE_SPEED = 3.2; // plate units a second
 
+  // the eight bands as eight rings, heart to rim
+  const GLSL_RINGS = `
+  uniform float uLive[8];
+  float ring(float r) {
+    float x = clamp(r * 5.4 - 0.35, 0.0, 6.999);
+    int b = int(x);
+    return mix(uLive[b], uLive[b + 1], smoothstep(0.0, 1.0, fract(x)));
+  }
+  // a ring that sounds swells outward; a beat leans the whole plate gently at the viewer
+  uniform float uLean;
+  vec2 swellOut(vec2 p) {
+    float r = length(p);
+    return p * (1.0 + uLean * exp(-r * r * 0.8) + 0.13 * ring(r) * smoothstep(0.0, 0.15, r));
+  }
+  vec2 swellIn(vec2 q) {
+    vec2 p = q;
+    for (int i = 0; i < 5; i++) {
+      float r = length(p);
+      p = q / (1.0 + uLean * exp(-r * r * 0.8) + 0.13 * ring(r) * smoothstep(0.0, 0.15, r));
+    }
+    return p;
+  }`;
+
   const GLSL_PLATE = `
   const vec2 HALF = vec2(${HALF_X.toFixed(2)}, ${HALF_Y.toFixed(2)});
   uniform sampler2D uField;  // r: how far the plate swings here, gba: the colour of the notes here
@@ -35,14 +64,22 @@
     return vec2(swing(p + e.xy) - swing(p - e.xy), swing(p + e.yx) - swing(p - e.yx)) / (2.0 * e.x);
   }`;
 
-  const FIELD_FRAG = M.FRAG_HEADER + M.GLSL_COLOR + `
-  uniform float uAmp[12], uSign, uFine; // uSign: +1 or -1, the two families of figure
+  const GLSL_MODES = `
+  uniform float uSign; // +1 or -1, the two families of figure
   const vec2 HALF = vec2(${HALF_X.toFixed(2)}, ${HALF_Y.toFixed(2)});
   const vec2 NM[12] = vec2[12](${MODES.map(([n, m]) => `vec2(${n}.0, ${m}.0)`).join(', ')});
   float mode(vec2 p, vec2 nm, float s) {
     vec2 a = cos(3.14159 * nm.x * p), b = cos(3.14159 * nm.y * p);
     return a.x * b.y + s * b.x * a.y;
   }
+  // neighbours on the circle of fifths sound alike, so they look alike: jewel tones, never raw green
+  vec3 noteColour(int k) {
+    return pal(fract(float((k * 7) % 12) / 12.0 + 0.04), vec3(0.62, 0.48, 0.62), vec3(0.38, 0.32, 0.38), vec3(1.0), vec3(0.08, 0.48, 0.62));
+  }`;
+
+  const FIELD_FRAG = M.FRAG_HEADER + M.GLSL_COLOR + GLSL_MODES + `
+  uniform float uAmp[12], uFine;
+  uniform vec3 uFlex; // bass, middle and treble, right now
   void main() {
     vec2 p = (vUV - 0.5) * 2.0 * HALF * 0.60;
     float w = 0.0, power = 1e-4, total = 1e-4;
@@ -52,12 +89,29 @@
       float here = mode(p, NM[k], uSign);
       w += uAmp[k] * (here + uFine * mode(p, NM[k] * 2.0, uSign));
       power += uAmp[k] * uAmp[k];
-      // neighbours on the circle of fifths sound alike, so they look alike
-      float hue = fract(float((k * 7) % 12) / 12.0 + 0.04);
       float much = uAmp[k] * (0.15 + here * here);
-      tint += much * pal(hue, vec3(0.62, 0.48, 0.62), vec3(0.38, 0.32, 0.38), vec3(1.0), vec3(0.08, 0.48, 0.62)); total += much;
+      tint += much * noteColour(k); total += much;
     }
-    fragColor = vec4(w / sqrt(power), tint / total);
+    w /= sqrt(power);
+    // the chord sets the figure; what sounds this instant bends it
+    w += uFlex.x * mode(p, vec2(1.0, 2.0), uSign) + uFlex.y * mode(p, vec2(2.0, 5.0), uSign)
+       + uFlex.z * mode(p, vec2(5.0, 8.0), uSign);
+    fragColor = vec4(w, tint / total);
+  }`;
+
+  const NOTES_FRAG = M.FRAG_HEADER + M.GLSL_COLOR + GLSL_MODES + `
+  uniform float uNote[12];
+  void main() {
+    vec2 p = (vUV - 0.5) * 2.0 * HALF * 0.60;
+    vec3 col = vec3(0.0);
+    for (int k = 0; k < 12; k++) {
+      if (uNote[k] < 0.01) continue;
+      float w = mode(p, NM[k], uSign);
+      vec3 c = noteColour(k);
+      col += uNote[k] * w * w * w * w * 0.10 * c * c;
+    }
+    // (every mode peaks at the heart, but that place is the bass's)
+    fragColor = vec4(col * smoothstep(0.12, 0.42, length(p)), 1.0);
   }`;
 
   const INIT_FRAG = M.FRAG_HEADER + M.GLSL_NOISE + `
@@ -68,7 +122,7 @@
   }`;
 
   // a grain: x, y, height, speed upwards
-  const SAND_FRAG = M.FRAG_HEADER + M.GLSL_NOISE + GLSL_PLATE + `
+  const SAND_FRAG = M.FRAG_HEADER + M.GLSL_NOISE + GLSL_PLATE + GLSL_RINGS + `
   uniform sampler2D uSand;
   uniform float uDt, uSeed, uSettle, uShake, uGravity, uJolt, uScatter, uThrow;
   uniform vec4 uWaves[${WAVES}]; // front last frame, front now, strength
@@ -95,6 +149,8 @@
     float up = 0.0, r = length(p) + (own - 0.5) * 0.10;
     for (int i = 0; i < ${WAVES}; i++)
       if (r >= uWaves[i].x && r < uWaves[i].y) up += uWaves[i].z * (0.35 + 0.75 * abs(w) + 0.5 * h2.x);
+    float live = ring(length(p));
+    if (s.z <= 0.0 && h.x < live * live * 14.0 * uDt) up += (0.25 + 0.55 * live) * (0.4 + h2.y); // dancing
     up += uJolt * h2.x * h2.x;
     up += uThrow * (0.25 + 1.1 * h2.x * h2.x + 0.4 * abs(w));
     if (up > 0.0) {
@@ -132,8 +188,8 @@
   uniform vec3 uEye, uRight, uUp, uAhead;
   uniform float uZoom, uAspect;`;
 
-  const PLATE_FRAG = M.FRAG_HEADER + M.GLSL_LIB + GLSL_PLATE + GLSL_CAMERA + `
-  uniform sampler2D uMemory;
+  const PLATE_FRAG = M.FRAG_HEADER + M.GLSL_LIB + GLSL_PLATE + GLSL_RINGS + GLSL_CAMERA + `
+  uniform sampler2D uMemory, uNotes;
   uniform vec4 uWaves[${WAVES}];
   uniform float uLow, uBreath, uTight, uLift, uGlow, uGlowR, uSnare, uLight;
   void main() {
@@ -141,13 +197,14 @@
     vec3 ray = normalize(uAhead + uRight * s.x + uUp * s.y);
     vec3 col = vec3(0.0);
     if (ray.z < -0.02) {
-      vec2 p = uEye.xy - ray.xy * uEye.z / ray.z;
+      vec2 p = swellIn(uEye.xy - ray.xy * uEye.z / ray.z);
+      float live = ring(length(p));
       vec4 f = texture(uField, toField(clamp(p, -HALF, HALF)));
       float w = f.r, pool = 1.0 - smoothstep(0.55, 1.72, length(p));
       vec3 mem = texture(uMemory, toField(clamp(p, -HALF, HALF))).rgb;
 
       // the metal really bends: a low light rakes across its swells
-      vec2 g = slope(p) * uBreath;
+      vec2 grad = slope(p), g = grad * uBreath;
       vec3 n = normalize(vec3(-g, 1.0));
       vec3 to = normalize(uEye - vec3(p, 0.0));
       vec3 light = normalize(vec3(uLight * 1.4, 1.3, 0.55));
@@ -159,9 +216,14 @@
       float swell = smoothstep(0.15, 1.6, abs(w));
       float side = 0.5 + 0.5 * sign(w) * clamp(uBreath * 9.0, -1.0, 1.0);
       vec3 tone = mix(mix(f.gba, vec3(1.0, 0.46, 0.24), 0.7), f.gba, side);
-      vec3 under = tone * tone * swell * mix(0.45, 1.0, side) * (0.16 + 0.55 * uLow + 0.35 * uSnare) * (0.5 + uLift) * (1.0 - 0.85 * uTight);
+      vec3 under = tone * tone * swell * mix(0.45, 1.0, side) * (0.03 + 0.62 * live * live + 0.12 * uSnare) * (0.6 + 0.8 * uLift) * (1.0 - 0.45 * uTight);
       vec3 stain = mem * mem * (0.10 + 0.10 * uLift) * (1.0 - 0.35 * uTight);
       col = metal + under + stain;
+      col += texture(uNotes, toField(clamp(p, -HALF, HALF))).rgb * (0.35 + 0.65 * live);
+      // the sound itself, as a line of light: always this instant, never a memory
+      float off = abs(w) / (length(grad) + 0.6);
+      vec3 beam = mix(f.gba, vec3(0.92, 0.95, 1.0), 0.35 + 0.4 * uTight);
+      col += beam * (exp(-off * off * 42000.0) * (0.06 + 0.95 * live) + exp(-off * 40.0) * 0.16 * live * live);
       col += mix(vec3(0.75, 0.85, 1.0), f.gba, 0.4) * sheen * brush * (0.012 + 0.045 * uLow);
       float r = length(p), front = r - uGlowR;
       for (int i = 0; i < ${WAVES}; i++) { // each kick rides out under the sand it throws
@@ -179,6 +241,7 @@
   precision highp float;
   ${M.GLSL_LIB}
   ${GLSL_PLATE}
+  ${GLSL_RINGS}
   ${GLSL_CAMERA}
   uniform sampler2D uSand, uMemory;
   uniform int uDim;
@@ -191,7 +254,7 @@
     vec4 f = textureLod(uField, toField(s.xy), 0.0);
     vec3 mem = textureLod(uMemory, toField(s.xy), 0.0).rgb;
     float z = (s.z + f.r * uBreath * 0.30) * uMirror;
-    vec3 rel = vec3(s.xy, z) - uEye;
+    vec3 rel = vec3(swellOut(s.xy), z) - uEye;
     float d = dot(rel, uAhead);
     gl_Position = vec4(dot(rel, uRight) * uZoom / uAspect, dot(rel, uUp) * uZoom, 0.0, d);
 
@@ -207,7 +270,8 @@
     col = mix(col, vec3(0.80, 0.90, 1.0), 0.45 * uTight);
     float rest = exp(-f.r * f.r * 26.0);
     float lit = 0.34 + 0.75 * rest;                    // settled grains lie together and shine
-    lit *= 1.0 + 2.6 * uSnare * rest;                  // the lines ring
+    lit *= 0.60 + 1.70 * ring(length(s.xy)) + 1.8 * uSnare * rest; // a ring shines while it sounds
+                     // the lines ring
     lit += mem.r * 0.3 + mem.g * 0.3 + mem.b * 0.3;    // home again
     lit += min(s.z * 2.2, 1.6);                        // in the air they catch the light
     // hats and air: a different handful of grains flares each time
@@ -254,10 +318,10 @@
     modes: ['music', 'speech'],
     create(glc) {
       const gl = glc.gl;
-      const pField = glc.program(FIELD_FRAG), pInit = glc.program(INIT_FRAG), pSand = glc.program(SAND_FRAG);
+      const pNotes = glc.program(NOTES_FRAG), pField = glc.program(FIELD_FRAG), pInit = glc.program(INIT_FRAG), pSand = glc.program(SAND_FRAG);
       const pMemory = glc.program(MEMORY_FRAG), pPlate = glc.program(PLATE_FRAG), pFade = glc.program(FADE_FRAG);
       const pGrain = glc.program(GRAIN_FRAG, GRAIN_VERT), pShow = glc.program(SHOW_FRAG);
-      const field = glc.target(768, 768), memory = glc.pingpong(320, 320);
+      const notes = glc.target(256, 256), field = glc.target(768, 768), memory = glc.pingpong(320, 320);
       const sand = glc.pingpong(DIM, DIM, { nearest: true, full: true });
       const bloom = M.makeBloom(glc, { div: 4, passes: 3 });
       const vao = gl.createVertexArray();
@@ -269,6 +333,8 @@
       const waves = []; // { r, was, power }
       let sign = 1, signTo = 1, fine = 0, lift = 0.5, low = 0, tight = 0, air = 0, pan = 0, quiet = 0;
       let glow = 0, glowR = 9, hang = 0, breath = 0, yaw = 0.35, near = 0, high = 0.5;
+      const live = new Float32Array(8), note = new Float32Array(12), flex = [0, 0, 0];
+      let lean = 0, leanTo = 0; // the beat, as weight and not as a jolt
       let jolt = 0, scatter = 0, thrown = 0, frameDt = 1 / 60;
 
       amp[0] = 1; amp[4] = 0.7; amp[7] = 0.6; // a C major chord, until the song says otherwise
@@ -288,6 +354,29 @@
           amp[k] += (want - amp[k]) * ease(dt, want > amp[k] ? 0.30 : 0.70) * clear;
           amp[k] = Math.min(1.2, amp[k] + ba.noteOnset[k] * 0.22 * clear);
         }
+      }
+
+      /** What sounds right now, ring by ring and note by note. Quick enough to be plainly
+       *  caused by the music, eased enough to flow. */
+      function hearNow(dt, ba) {
+        const on = 1 - ba.quiet;
+        for (let b = 0; b < 8; b++) {
+          const x = Math.min(1, Math.max(0, (ba.env[b] - 0.28) / 0.62));
+          const want = Math.min(1, x * x * (3 - 2 * x) + 0.25 * hits.band[b]) * on;
+          live[b] += (want - live[b]) * ease(dt, want > live[b] ? 0.045 : 0.20);
+        }
+        const now = [(live[0] + live[1]) / 2, (live[2] + live[3] + live[4]) / 3, (live[5] + live[6] + live[7]) / 3];
+        for (let i = 0; i < 3; i++) {
+          const want = (now[i] - 0.2) * [0.75, 0.70, 0.50][i];
+          flex[i] += (want - flex[i]) * ease(dt, want > flex[i] ? 0.07 : 0.24);
+        }
+        for (let k = 0; k < 12; k++) {
+          const want = Math.min(1, 0.22 * ba.chroma[k] * ba.tone * ba.level + 0.85 * hits.note[k]) * on;
+          note[k] += (want - note[k]) * ease(dt, want > note[k] ? 0.03 : 0.30);
+        }
+        leanTo *= Math.exp(-dt / 0.22);
+        leanTo = Math.max(leanTo, hits.now.hit);
+        lean += (leanTo - lean) * ease(dt, 0.055);
       }
 
       function hearHits(ba) {
@@ -332,7 +421,7 @@
         const r = [a[1] / flat, -a[0] / flat, 0];
         const u = [r[1] * a[2] - r[2] * a[1], r[2] * a[0] - r[0] * a[2], r[0] * a[1] - r[1] * a[0]];
         prog.v3('uEye', ...eye).v3('uAhead', ...a).v3('uRight', ...r).v3('uUp', ...u)
-            .f('uZoom', 1.75).f('uAspect', glc.width / glc.height);
+            .fv('uLive', live).f('uLean', 0.15 * lean).f('uZoom', 1.75).f('uAspect', glc.width / glc.height);
         return len;
       }
 
@@ -349,6 +438,7 @@
           hits.update(dt, ba);
           tension.update(dt, ba, hits.now.hit);
           hearHarmony(dt, ba);
+          hearNow(dt, ba);
           hearHits(ba);
           feel(dt, ba);
 
@@ -359,12 +449,14 @@
             if (v.was > 2.4) { waves.splice(i, 1); continue; }
             packed[i * 4] = v.was; packed[i * 4 + 1] = v.r; packed[i * 4 + 2] = v.power * Math.exp(-v.was * 0.55);
           }
-          pField.use().fv('uAmp', amp).f('uSign', sign).f('uFine', fine);
+          pField.use().fv('uAmp', amp).f('uSign', sign).f('uFine', fine).v3('uFlex', ...flex);
           glc.draw(pField, field);
+          pNotes.use().fv('uNote', note).f('uSign', sign);
+          glc.draw(pNotes, notes);
 
           const moving = 1 - quiet;
-          pSand.use().f4v('uWaves', packed).f('uDt', dt).f('uSeed', Math.random() * 311)
-            .f('uSettle', mix(1.5 + 2.2 * ba.level, 3.4, tight) * (0.25 + 0.75 * moving))
+          pSand.use().f4v('uWaves', packed).fv('uLive', live).f('uDt', dt).f('uSeed', Math.random() * 311)
+            .f('uSettle', mix(2.6 + 2.6 * ba.level, 4.0, tight) * (0.25 + 0.75 * moving))
             .f('uShake', (0.030 + 0.15 * ba.level * (0.5 + 0.8 * ba.busy)) * (1 - 0.93 * tight) * moving)
             .f('uGravity', mix(5.2, 1.15, hang)).f('uJolt', jolt).f('uScatter', scatter).f('uThrow', thrown)
             .tex('uSand', sand.read.tex, 0).tex('uField', field.tex, 1);
@@ -380,7 +472,7 @@
           const dist = camera(pPlate);
           pPlate.f('uLow', low).f('uBreath', breath).f('uTight', tight).f('uLift', lift).f('uLight', pan)
             .f('uGlow', glow).f('uGlowR', glowR).f('uSnare', hits.snare).f4v('uWaves', packed)
-            .tex('uField', field.tex, 0).tex('uMemory', memory.read.tex, 1);
+            .tex('uField', field.tex, 0).tex('uMemory', memory.read.tex, 1).tex('uNotes', notes.tex, 2);
           glc.draw(pPlate, plate);
 
           pFade.use().f('uFade', Math.exp(-frameDt / 0.022)).tex('uTrail', trail.read.tex, 0);
@@ -408,9 +500,9 @@
           glc.draw(pShow, out);
         },
         dispose() {
-          for (const x of [field, memory, sand, bloom, plate, trail]) if (x) x.dispose();
+          for (const x of [notes, field, memory, sand, bloom, plate, trail]) if (x) x.dispose();
           gl.deleteVertexArray(vao);
-          for (const p of [pField, pInit, pSand, pMemory, pPlate, pFade, pGrain, pShow]) p.dispose();
+          for (const p of [pNotes, pField, pInit, pSand, pMemory, pPlate, pFade, pGrain, pShow]) p.dispose();
         },
       };
     },
