@@ -21,28 +21,65 @@ is at the bottom.
 
 ---
 
-## The neutral engine (`audio.bands`, as built in `js/band-analysis.js`)
+## The neutral engine (`audio.bands`)
 
-8 log-spaced bands, edges `30 / 90 / 180 / 350 / 700 / 1400 / 3000 / 6000 / 12000` Hz (band 0 = sub/kick … 7 = air). Per frame, per band `b`:
+Everything the scenes below need is built and tested (22 Dec 2026). No old scene has been moved yet. The full list of measurements, with what each one means, is the comment at the top of `js/band-analysis.js`; the **band scope** scene shows them all live.
 
-| field | meaning |
-|---|---|
-| `energy[b]` | raw band level 0..1 (unnormalised, bass-dominated) |
-| `env[b]` | auto-gained level, fast attack / slow release — "how active now", treble as legible as bass |
-| `envSlow[b]` | auto-gained level, groove-speed — the musical line |
-| `onset[b]` | 0..1 transient strength this frame (band-limited flux vs a drift-proof, absolutely-floored reference); fires on **every** band a transient touches |
-| `tonal[b]` | 0..1 tonality (0 noisy → 1 pure tone) |
+It has 8 log-spaced bands, edges `30 / 90 / 180 / 350 / 700 / 1400 / 3000 / 6000 / 12000` Hz (band 0 = sub/kick … 7 = air), and four kinds of value:
 
-Scalar: `lift` 0..1 — where this passage sits in the song: 0 its thinnest, 1 its fullest, 0.5 the middle. Holds through a whole chorus (`env` settles back within seconds). For moods, never hits.
+- **Hits** last exactly one frame: `lowTransient`, `snareTransient`, `onset[b]`, `attack`, `noteOnset[12]`, `drop`, `wake`.
+- **Levels** are smooth: `env[b]`, `envSlow[b]`, `low/mid/high`, `level`, `tone`, `busy`, `bright`, `quiet`, `chroma[12]`, `pan[b]`, `width[b]`, `white[512]`.
+- **Sections** are slow: `lift`, `trend`.
+- **Clocks** only run forwards: `flow[b]`, `flowAll`. The tempo (`bpm`, `beatPhase`, `beatConf`, `beat`) is a prediction, for ornament only.
 
-Scalar: `lowTransient` 0..1 — low-latency **time-domain** kick strength this frame, 0 when none (`lowRms`/`lowRef` exposed for the scope). The engine makes **no** visual decisions — no accents, ownership, ducking, or display curves. Those live in each scene (see `band-choir` for the reference).
+The engine makes **no** visual decisions: no accents, ownership, ducking or display curves. Those live in the scenes and in the helpers below.
 
-### ⚠ API translation note
-The research agents read the engine mid-refactor, so their reports cite the *old* prescriptive field names. Translate as:
-- `kickNow` / `kickStrength` → **`bands.lowTransient`** (`>0` means fired; the value is the strength)
-- `onsetNow[b]` / `accentNow[b]` / `accStrength[b]` → **`bands.onset[b]`** (continuous 0..1; the *scene* thresholds it into an accent and applies its own refractory/ownership)
-- `punch[b]`, `duck`, `shown[b]`, `hum[b]`, `warm` → **scene-computed** from the neutral fields (band-choir's `interpret()` is the worked example)
-- `env[b]`, `envSlow[b]`, `tonal[b]`, `energy[b]` → unchanged (exist as above)
+### Drawing helpers (`js/scene-utils.js`)
+
+```js
+const hits = M.makeHits({ kick: 0.2 });   // in create(); fade times in seconds, all optional
+
+hits.update(dt, audio.bands);             // in update()
+if (hits.now.hit) ring(hits.now.hit);     // the beat people tap: snares big, kicks smaller
+if (hits.owner >= 5) spark(hits.owner);   // one-off event, in the band that owns the hit
+
+prog.use();                               // when drawing; the shader includes M.GLSL_BANDS
+M.bandUniforms(prog, audio, hits, 3);     // 3 = a free texture unit, needed only for white(x)
+```
+
+In the shader, `b…` is how things are (`bEnv[8]`, `bLift`, `bLow`…) and `h…` is a hit fading out (`hKick`, `hSnare`, `hBeat`, `hBand[8]`, `hNote[12]`…). `bandAt(x)`, `bandOf(x)` and `white(x)` read along the same 0..1 frequency axis as `specLog(x)`. The names don't clash with `GLSL_AUDIO`, so a scene can move over one line at a time. `js/scene-band-scope.js` uses all of it and is the shortest example to copy.
+
+### From the old values to the new ones
+
+Every value the 20 old scenes read, in JS or in a shader:
+
+| old `features.js` value | use instead | note |
+|---|---|---|
+| `beat`, for an event | `hits.now.hit`, or `lowTransient` for kicks only | heard, not predicted |
+| `beat`, `beatPhase`, `bpm`, `beatConf`, for ornament | the same names on `audio.bands` | follows the heard hits; treat `beatConf` below 0.35 as "no tempo" |
+| `onset` | `onset[b]`, `hits.owner`, or `attack` for anything crisp | per band, and the same at any refresh rate |
+| `bassFast` | `hits.kick` for a punch, `env[0]` for level | arrives sooner than the old FFT value |
+| `bass`, `mid`, `treble` | `low`, `mid`, `high` | about 0.5 at a band's own average, so re-tune ranges |
+| `level` | `level`, or `lift` for "is this the chorus" | |
+| `percussive` | `hits.attack`, or `hits.beat` | |
+| `harmonic` | `tone` | |
+| `flatness` | `1 - tone` | |
+| `flux` | `busy` | |
+| `centroid` | `bright` | sits lower than `centroid`, so re-tune ranges |
+| `phaseLevel` | `flowAll` | |
+| `phaseBass`, `phaseTreble` | `flow[0]`, `flow[6]` | one clock per band |
+| `quiet`, `burst` | `quiet`, `wake` | `wake === 1` on the frame sound returns, as `burst` was |
+| `chroma` | `chroma` | named every note right in 24 test chords (136 of 136; the old one got 111) |
+| `specLog(x)`, for how active a frequency is | `white(x)` | treble moves as much as bass |
+| `uSpectrogram.r`, for terrain | `uSpectrogram.a` | the history of `white` |
+| `specLog(x)`, `spec(x)`, `wave(x)`, for the true shape | keep | still the raw spectrum and waveform |
+| `pitchHz`, `pitchNorm`, `voiced`, `f1`, `f2` | keep | see below |
+
+### What can be retired
+
+Once no scene reads them, these parts of `js/features.js` can go: the onset and tempo tracking, `bass/mid/treble/bassFast`, the harmonic/percussive split, `centroid/flatness/flux`, `chroma`, the `phase*` clocks, and `quiet/burst`.
+
+**Keep:** pitch and voicing, the vowel formants (`f1`, `f2`), and `rawLevel`/`fluxRaw`, which tell the app whether anything is playing. `js/classifier.js` still reads the old `level`, `treble`, `bpm` and `beatConf`, and the cursor reads `level` and `beat`: move those before deleting anything. The landing screen's idle groove also writes the old names, so scenes shown there need it to drive `audio.bands` first.
 
 ---
 
@@ -51,23 +88,22 @@ The research agents read the engine mid-refactor, so their reports cite the *old
 1. **Every old scene fires its signature hit on the predicted beat** (`f.beat`) and/or reacts to **one global scalar** (`f.level`/`f.bass`/`f.onset`) in unison. These are the same two defects (principles 5 and 6) repeated ~20 times. The universal fix: route discrete events to `bands.lowTransient` / `bands.onset[b]` (actual, absolute-floored, per-band), and give existing spatial axes per-band owners.
 2. **Never touch the simulation core.** Every agent independently concluded the reactivity gains live in the *skin* (spawns, lighting, events, per-region ownership), never the PDE/integrator/geodesic. Several scenes (orbital-cloud, nbody-grid, turing-bloom) already codify this "calm body + reactive skin" rule — they only need their *events* de-predicted.
 3. **`f.burst` is already the correct silence-return accent** everywhere. Leave it.
-4. **Raw spectrum suppresses treble.** Scenes reading `specLog`/the raw spectrogram (canyon, harmony-bloom ladder, chladni weights) have chronically dead treble — exactly what the engine's per-band auto-gain fixes. Three of these want a *whitened* spectrum at finer-than-8-band resolution (engine extension below).
+4. **Raw spectrum suppresses treble.** Scenes reading `specLog`/the raw spectrogram (canyon, harmony-bloom ladder, chladni weights) have chronically dead treble — exactly what the engine's per-band auto-gain fixes. Three of these want a *whitened* spectrum at finer-than-8-band resolution (`white(x)`, now built).
 5. **Two scenes are the wrong fit for band-energy** and should stay bespoke: harmony-bloom (pitch classes, `chroma[12]`) and vocal-tract (pitch/formants). The engine should *grow toward* them, not subsume them.
 
 ---
 
-## Shared enablers to build first
+## Engine extensions: all built
 
-- **`M.bandUniforms(prog, bands)` + `M.GLSL_BANDS`** (in `js/scene-utils.js`, **not** the engine). Uploads `env[8]`, `envSlow[8]`, `onset[8]`, `tonal[8]` as uniform arrays + `lowTransient` scalar, with GLSL accessors (`bandEnv(int)`, `bandAt(float x)`, `uLowTransient`). Every GPU scene below needs this; band-choir currently hand-rolls the `.fv` upload. All neutral fields are already `Float32Array`, so no Uint8→Float mirror is needed (a bonus of the neutral refactor).
-- **Grouped convenience** (optional): `bandsLow/Mid/High` = auto-gained `env` of bands 0-1 / 2-4 / 5-7, to spare register-driven scenes (physarum, chladni) the averaging boilerplate.
+The per-scene notes below were written before these existed. Where they ask for one, it is:
 
-## Engine extensions (build when the scene that needs them comes up)
-
-Prioritised, each is neutral measurement (keep interpretation in the scene):
-
-1. **Whitened spectrum / spectrogram** — per-bin (or per-column) auto-gained magnitude so treble displays aren't suppressed. Enables spectral-canyon and harmony-bloom's ladder. Add to `js/audio-textures.js` (a per-column running-average channel) + a `specLogWhite(x)` accessor in `js/scene-utils.js`.
-2. **`chromaOnset[12]`** — per-pitch-class attack (positive chroma flux vs a per-class floored reference), mirroring the band onset logic over the 12 chroma bins in `js/features.js`. Enables harmony-bloom's per-note sparks. Belongs in the engine because chroma is computed there.
-3. **`broadTransient`** — the time-domain kick detector generalised to full-band (or high-passed >1 kHz), ~0 ms latency, for consonant/plosive timing. Enables vocal-tract; useful anywhere a broadband hit matters.
+| the notes say | it is now |
+|---|---|
+| `M.bandUniforms` + `M.GLSL_BANDS`, "scene punch", "scene-side envelope" | `M.makeHits()`, `M.bandUniforms()`, `M.GLSL_BANDS` |
+| grouped `env`, `bandsLow/Mid/High` | `low`, `mid`, `high` |
+| whitened spectrum or spectrogram, "engine ext #1", `specLogWhite(x)` | `white(x)`, and `uSpectrogram.a` for its history |
+| `chromaOnset[12]`, "engine ext #2" | `noteOnset[12]`, `hits.note` |
+| `broadTransient`, "engine ext #3" | `attack` |
 
 ---
 
@@ -131,8 +167,7 @@ Each entry: **model** · **defect** · **change** (normalised to the neutral API
 
 ## Recommended execution order
 
-**Phase 0 — shared enablers (do first):**
-`M.bandUniforms` + `GLSL_BANDS` helper in scene-utils (unblocks every GPU scene).
+**Phase 0 — shared enablers:** done.
 
 **Phase 1 — trigger swaps (predicted beat → `lowTransient`/`onset[b]`):** tiny, high-impact, low-risk. Suggested first three to build confidence: **turing-bloom**, **sync-swarm** (`stir`), **event-horizon** (photon ring) — each ~1–5 lines and immediately felt. Then the rest of the swaps: chaos-cathedral, escher-gate, hyperdrive, lenia, physarum, ink-nebula, stellar-nursery, murmuration, star-river.
 
@@ -140,9 +175,9 @@ Each entry: **model** · **defect** · **change** (normalised to the neutral API
 
 **Phase 3 — figure/ground + structural gating:** obsidian (gate topology), lenia/turing/hyperdrive light headroom.
 
-**Phase 4 — engine extensions + their scenes:** whitened spectrogram → spectral-canyon + harmony-bloom ladder; `chromaOnset[12]` → harmony-bloom sparks; `broadTransient` → vocal-tract.
+**Phase 4 — the scenes that waited for engine extensions (now built):** whitened spectrogram → spectral-canyon + harmony-bloom ladder; `chromaOnset[12]` → harmony-bloom sparks; `broadTransient` → vocal-tract.
 
 **Mostly leave alone (by verdict):** aurora-veil (one latency fix, never adopt bands), event-horizon (ring only), vocal-tract (consonant timing only), chaos-cathedral (morph only).
 
 Each scene is verifiable headlessly against real music:
-`npx electron .claude/skills/run-orphic/driver.cjs song <idx> <track.pcm> 30` — plus the **band scope** (scene 22) to watch the engine's raw measurements while a scene reacts.
+`npx electron .claude/skills/run-orphic/driver.cjs song <idx> <track.pcm> 30` — plus the **band scope** scene to watch the engine's raw measurements while a scene reacts.

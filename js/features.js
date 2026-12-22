@@ -4,6 +4,11 @@
  *   spectral flux + adaptive onset detection, beat tracking (BPM via
  *   autocorrelation of onset strength), spectral centroid/flatness,
  *   pitch (NSDF-lite autocorrelation).
+ *
+ * The older half of ORPHIC's hearing. js/band-analysis.js measures most of this
+ * better and is what new scenes should use; docs/REACTIVITY-ALIGNMENT.md maps
+ * each value here to its replacement. Only pitch, voicing, formants and
+ * rawLevel/fluxRaw are here to stay.
  */
 (function () {
   'use strict';
