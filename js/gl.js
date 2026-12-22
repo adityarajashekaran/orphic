@@ -63,7 +63,8 @@
       return new Program(this, p);
     }
 
-    /** RGBA16F render target (falls back to RGBA8 without float support). */
+    /** RGBA16F render target (falls back to RGBA8 without float support). opts.full:
+     *  RGBA32F, for simulated positions that move by tiny steps; use with nearest. */
     target(w, h, opts) {
       return new Target(this, w, h, opts || {});
     }
@@ -176,7 +177,8 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
       if (this.glc.floatOK && !this.opts.byte) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        if (this.opts.full) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
       } else {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       }
