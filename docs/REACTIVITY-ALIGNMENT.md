@@ -29,10 +29,12 @@ It has 8 log-spaced bands, edges `30 / 90 / 180 / 350 / 700 / 1400 / 3000 / 6000
 
 - **Hits** last exactly one frame: `lowTransient`, `snareTransient`, `onset[b]`, `attack`, `noteOnset[12]`, `drop`, `wake`.
 - **Levels** are smooth: `env[b]`, `envSlow[b]`, `low/mid/high`, `level`, `tone`, `busy`, `bright`, `quiet`, `chroma[12]`, `pan[b]`, `width[b]`, `white[512]`.
-- **Sections** are slow: `lift`, `trend`.
+- **Sections** are slow: `lift`, `trend`, `hold`.
 - **Clocks** only run forwards: `flow[b]`, `flowAll`. The tempo (`bpm`, `beatPhase`, `beatConf`, `beat`) is a prediction, for ornament only.
 
 The engine makes **no** visual decisions: no accents, ownership, ducking or display curves. Those live in the scenes and in the helpers below.
+
+For tension before a drop use `hold`, not `trend`: most songs announce a drop by dropping almost everything out, not by getting louder. Band choir shows both `hold` and `drop` in use.
 
 ### Drawing helpers (`js/scene-utils.js`)
 

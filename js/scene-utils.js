@@ -140,7 +140,7 @@
         .fv('bPan', b.pan).fv('bWidth', b.width).fv('bChroma', b.chroma)
         .f('bLow', b.low).f('bMid', b.mid).f('bHigh', b.high)
         .f('bLevel', b.level).f('bBright', b.bright).f('bTone', b.tone).f('bBusy', b.busy).f('bFlowAll', b.flowAll)
-        .f('bLift', b.lift).f('bTrend', b.trend).f('bQuiet', b.quiet).f('bWake', b.wake)
+        .f('bLift', b.lift).f('bTrend', b.trend).f('bHold', b.hold).f('bQuiet', b.quiet).f('bWake', b.wake)
         .f('bBeatPhase', b.beatPhase).f('bBeatConf', b.beatConf);
     if (hits) {
       prog.f('hKick', hits.kick).f('hSnare', hits.snare).f('hBeat', hits.beat)
@@ -160,7 +160,7 @@
   M.GLSL_BANDS = `
   uniform float bEnv[8], bSlow[8], bFlow[8], bTonal[8], bPan[8], bWidth[8], bChroma[12];
   uniform float bLow, bMid, bHigh, bLevel, bBright, bTone, bBusy, bFlowAll;
-  uniform float bLift, bTrend, bQuiet, bWake, bBeatPhase, bBeatConf;
+  uniform float bLift, bTrend, bHold, bQuiet, bWake, bBeatPhase, bBeatConf;
   uniform float hKick, hSnare, hBeat, hNudge, hAttack, hDrop, hBand[8], hNote[12];
   uniform sampler2D bWhiteTex;
   const float BAND_EDGE[9] = float[9](${[30, 90, 180, 350, 700, 1400, 3000, 6000, 12000]

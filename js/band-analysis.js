@@ -42,7 +42,10 @@
  * SECTIONS: slow, for moods and never for hits.
  *   lift            where this passage sits in the song: 0 = its thinnest, 1 = its
  *                   fullest. Holds through a whole chorus, where env settles back.
- *   trend           -1 thinning out .. 1 building up, over the last six seconds
+ *   trend           -1 thinning out .. 1 building up, steadily, over six seconds
+ *   hold            the song is holding back: 0 as full as its last 15 s .. 1 nearly
+ *                   everything has dropped out. Usual just before a drop, and gone
+ *                   within a tenth of a second when the music returns
  * MOTION: clocks that only ever run forwards, faster when there is more sound.
  *   flow[b], flowAll   use as animation time, so motion follows the music smoothly
  * TEMPO: a PREDICTION, for ornament only (beat-clock.js)
@@ -473,17 +476,24 @@
     const HOLD = 0.15;    // s it must have been back for: one loud stab is not a drop
     const NEAR_TOP = 1.5; // dB: it must come back this close to the fullest the song has been
     const BINS = 24, EACH = 0.25; // the last six seconds
-    let fast = 0, slow = 0, heard = 0, since = REST, back = 0, timer = 0, sum = 0, n = 0;
+    const STEEP = 6;      // dB of steady climb in that time: as steep as builds come
+    const USUAL_T = 15, HELD_T = 1, HELD_FROM = 3, HELD_FULL = 12; // s, s; dB below the last while
+    let fast = 0, slow = 0, usual = 0, held = 0, heard = 0, since = REST, back = 0, timer = 0, sum = 0, n = 0;
     const past = [];
     return {
-      drop: 0, trend: 0,
+      drop: 0, trend: 0, hold: 0,
       update(dt, full, hit, silent, top) {
         this.drop = 0;
-        if (silent) { heard = 0; past.length = 0; this.trend *= Math.exp(-dt / 0.5); return; }
-        if (!heard) fast = slow = full;
+        if (silent) { heard = 0; past.length = 0; this.trend *= Math.exp(-dt / 0.5); this.hold *= Math.exp(-dt / 0.5); return; }
+        if (!heard) fast = slow = usual = held = full;
         heard += dt; since += dt; timer += dt; sum += full; n++;
         fast += (full - fast) * (1 - Math.exp(-dt / FAST_T));
         slow += (full - slow) * (1 - Math.exp(-dt / Math.min(SLOW_T, Math.max(0.1, heard))));
+        usual += (full - usual) * (1 - Math.exp(-dt / Math.min(USUAL_T, Math.max(0.1, heard))));
+        held += (full - held) * (1 - Math.exp(-dt / HELD_T));
+        // slow to believe the song is holding back, quick to notice it has stopped
+        const under = (usual - Math.max(held, fast) - HELD_FROM) / (HELD_FULL - HELD_FROM);
+        this.hold = heard > 4 ? Math.max(0, Math.min(1, under)) : 0;
         back = fast - slow > JUMP && fast > top - NEAR_TOP ? back + dt : 0;
         if (heard > 2 && since > REST && (back > HOLD && hit > 0 || back > 2.5 * HOLD)) {
           this.drop = Math.min(1, 0.5 + (fast - slow - JUMP) / 16); since = 0;
@@ -491,13 +501,16 @@
         if (timer < EACH) return;
         past.push(sum / n); timer = sum = n = 0;
         if (past.length > BINS) past.shift();
-        const L = past.length;
-        if (L < 8) return;
-        let mx = (L - 1) / 2, my = 0, xy = 0, xx = 0, yy = 0;
-        for (const v of past) my += v / L;
-        past.forEach((v, i) => { xy += (i - mx) * (v - my); xx += (i - mx) ** 2; yy += (v - my) ** 2; });
-        const climb = xy / xx * BINS / 12, steady = yy > 0 ? xy * xy / (xx * yy) : 0; // 12 dB in six seconds = 1
-        this.trend = Math.max(-1, Math.min(1, climb)) * steady;
+        if (past.length < BINS) return;
+        // second by second. A real build keeps climbing; the step up into a chorus is
+        // over in one or two seconds and must not read as a build for the next six. So
+        // the two biggest steps don't count: only the climb that is left without them
+        const sec = [], step = [];
+        for (let k = 0; k < BINS; k += 4) sec.push((past[k] + past[k + 1] + past[k + 2] + past[k + 3]) / 4);
+        const net = sec[sec.length - 1] - sec[0], way = Math.sign(net);
+        for (let k = 1; k < sec.length; k++) step.push((sec[k] - sec[k - 1]) * way);
+        step.sort((a, b) => b - a);
+        this.trend = way * Math.max(0, Math.min(1, (Math.abs(net) - Math.max(0, step[0]) - Math.max(0, step[1])) / STEEP));
       },
     };
   }
@@ -531,7 +544,7 @@
     return {
       N, EDGES, energy, env, envSlow, onset, tonal, flow, pan, width, white,
       chroma: notes.chroma, noteOnset: notes.noteOnset,
-      lowTransient: 0, snareTransient: 0, attack: 0, lift: 0.5, trend: 0, drop: 0,
+      lowTransient: 0, snareTransient: 0, attack: 0, lift: 0.5, trend: 0, hold: 0, drop: 0,
       low: 0, mid: 0, high: 0, level: 0, bright: 0, tone: 0, busy: 0, flowAll: 0, quiet: 0, wake: 0,
       bpm: 0, beatPhase: 0, beatConf: 0, beat: 0, lowRms: 0, lowRef: 0,
 
@@ -655,7 +668,7 @@
         let fullness = 0;
         for (let b = 0; b < N; b++) fullness += full[b] * FULL_DB / N;
         drops.update(dt, fullness, any, silent && restT > GAP_T, lift.top);
-        this.drop = drops.drop; this.trend = drops.trend;
+        this.drop = drops.drop; this.trend = drops.trend; this.hold = drops.hold;
         clock.update(dt, this.lowTransient, this.snareTransient, any, restT > 1); // (gaps between hits don't stop it)
         this.bpm = clock.out.bpm; this.beatPhase = clock.out.beatPhase;
         this.beatConf = clock.out.beatConf; this.beat = clock.out.beat;

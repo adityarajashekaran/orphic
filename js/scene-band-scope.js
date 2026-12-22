@@ -30,7 +30,7 @@
   const STRIPS = { spectrum: [0.03, 0.17], drums: [0.21, 0.32], bands: [0.36, 0.85], song: [0.89, 0.97] };
   const NAMES = ['sub', 'bass', 'low mid', 'mid', 'upper mid', 'presence', 'bright', 'air'];
   const NOTES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
-  const METERS = ['loudness', 'brightness', 'fullness', 'building', 'tonal', 'busy', 'resting'];
+  const METERS = ['loudness', 'brightness', 'fullness', 'building', 'holding back', 'tonal', 'busy', 'resting'];
   const strip = (name) => `vec2(${STRIPS[name].map((v) => v.toFixed(3)).join(', ')})`;
 
   const FRAG = M.FRAG_HEADER + M.GLSL_LIB + M.GLSL_BANDS + `
@@ -135,9 +135,9 @@
     // ---- the slow ones ----
     y = (q.y - 1.50) / 0.48;
     if (y > 0.0 && y < 1.0) {
-      int m = int(y * 7.0);
-      float fy = abs(fract(y * 7.0) - 0.5) * 0.48 / 7.0, x = (q.x - 0.36) / 0.62;
-      float value = m == 0 ? bLevel : m == 1 ? bBright : m == 2 ? bLift : m == 3 ? bTrend * 0.5 + 0.5 : m == 4 ? bTone : m == 5 ? bBusy : bQuiet;
+      int m = int(y * 8.0);
+      float fy = abs(fract(y * 8.0) - 0.5) * 0.48 / 8.0, x = (q.x - 0.36) / 0.62;
+      float value = m == 0 ? bLevel : m == 1 ? bBright : m == 2 ? bLift : m == 3 ? bTrend * 0.5 + 0.5 : m == 4 ? bHold : m == 5 ? bTone : m == 6 ? bBusy : bQuiet;
       float from = m == 3 ? 0.5 : 0.0, bar = smoothstep(aa, -aa, fy - 0.009);
       vec3 tint = m == 3 ? (bTrend > 0.0 ? vec3(1.0, 0.55, 0.25) : vec3(0.35, 0.60, 1.0)) : vec3(0.72, 0.78, 0.95);
       if (x > 0.0 && x < 1.0) {
@@ -224,7 +224,7 @@
         NAMES.forEach((name, b) => say(name, x0 + u * 0.22, y0 + u * (0.95 + 0.42 * (7.5 - b) / 8), 'right', small * 0.9));
         say('left', x0 + u * 0.26, y0 + u * 0.925, 'left', small * 0.9, 0.5);
         say('right', x0 + u * 0.98, y0 + u * 0.925, 'right', small * 0.9, 0.5);
-        METERS.forEach((name, m) => say(name, x0 + u * 0.32, y0 + u * (1.50 + 0.48 * (m + 0.5) / 7), 'right'));
+        METERS.forEach((name, m) => say(name, x0 + u * 0.32, y0 + u * (1.50 + 0.48 * (m + 0.5) / 8), 'right'));
         gl.bindTexture(gl.TEXTURE_2D, text);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, board);
       }

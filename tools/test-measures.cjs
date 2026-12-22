@@ -137,6 +137,15 @@ if (mine()) {
   let up = 0, flat = 0;
   play(band(24, t => (t < 12 ? 0.4 : 0.4 * Math.min(8, 1 + (t - 12) * 0.9))), { sr: SR, spectrum: true }, (t, b) => { if (t > 6 && t < 12) flat = Math.max(flat, Math.abs(b.trend)); if (t > 14) up = Math.max(up, b.trend); });
   test('trend rises through a build', up > 0.7 && flat < 0.2, `level ${flat.toFixed(2)}, building ${up.toFixed(2)}`);
+  let after = 0, held = 0, usual = 0, back = 1;
+  play(band(40, t => (t < 14 ? 2 : t < 22 ? 0.35 : 2.4)), { sr: SR, spectrum: true }, (t, b) => {
+    if (t > 22.5) after = Math.max(after, Math.abs(b.trend));
+    if (t > 8 && t < 14) usual = Math.max(usual, b.hold);
+    if (t > 16 && t < 21) held = Math.max(held, b.hold);
+    if (t > 22.25 && t < 22.35) back = b.hold;
+  });
+  test('trend: a sudden step up is not a build', after < 0.15, after.toFixed(2));
+  test('hold: only while the song holds back', usual < 0.1 && held > 0.6 && back < 0.15, `before ${usual.toFixed(2)}, during ${held.toFixed(2)}, just after ${back.toFixed(2)}`);
   let quiet = 0, wakes = 0, was = 0;
   play(band(10, t => (t > 4 && t < 7 ? 0 : 1)), { sr: SR, spectrum: true }, (t, b) => { if (t > 6.5 && t < 7) quiet = b.quiet; if (t > 1 && b.wake === 1 && was < 1) wakes++; was = b.wake; });
   test('rests: quiet in silence, one wake after it', quiet > 0.9 && wakes === 1, `quiet ${quiet.toFixed(2)}, ${wakes} wake`);
