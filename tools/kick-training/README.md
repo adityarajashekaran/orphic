@@ -36,10 +36,13 @@ Without step 3 the song still works, with labels from the separated drums. Check
 
 ```bash
 node mkdirm.cjs new A C 3
+node tapscore.cjs now
+node tapscore.cjs new
 node sumlive.cjs new
 node quiet.cjs new
 ```
 
+- `tapscore.cjs`: the model against your taps, on every finished song. `now` is the model ORPHIC uses. `V=1` lists each miss.
 - `sumlive.cjs`: share caught, and false hits, at normal volume, with volume and tone changed, and after a louder section.
 - `quiet.cjs`: false hits where there are no drums, plus the test suite.
 - `beat.cjs`: what band choir's big orb does on every song, with the model ORPHIC uses now.
@@ -47,6 +50,14 @@ node quiet.cjs new
 Compare with the current model, not only with the labels. Good scores on songs it trained on prove little, so also run `HOLDS="none <name>" ./train.sh` and `node uh.cjs <name>`, which score a song the model never heard.
 
 If it is better, copy `new-kick-model.js` over `js/kick-model.js`, then run `npm run test:audio` from the project root. Listen to whole songs too: 30-second clips hide changes between sections.
+
+## Tried and dropped (22 December 2026, 9 tapped songs)
+
+Each looked better on the tapped songs and was worse or no better on songs held out of training:
+
+- Nominating snares from 2.5-12 kHz instead of 400 Hz-6 kHz: 125 of 163 unheard snares, down from 134.
+- Counting hand-tapped songs three times as much.
+- Averaging several trained networks.
 
 ## Files
 
