@@ -142,6 +142,20 @@ if (mine()) {
   test('rests: quiet in silence, one wake after it', quiet > 0.9 && wakes === 1, `quiet ${quiet.toFixed(2)}, ${wakes} wake`);
 }
 
+// ---- tone and busy ----
+if (mine()) {
+  const n = 8 * SR, chord = new Float32Array(n), hiss = new Float32Array(n), taps = hz => {
+    const p = new Float32Array(n);
+    for (let t = 0.5, k = 3; t < 7.8; t += 1 / hz, k++) for (let i = 0, s = k; i < 0.06 * SR && t * SR + i < n; i++) { s = (s * 16807) % 2147483647; p[Math.round(t * SR) + i] += 0.4 * (s / 1073741823.5 - 1) * Math.exp(-i / SR / 0.012) * Math.min(1, (0.06 - i / SR) / 0.02); }
+    return p;
+  };
+  for (let i = 0, s = 5; i < n; i++) { for (const hz of [131, 165, 196, 523, 1319]) chord[i] += 0.06 * Math.sin(TAU * hz * i / SR); s = (s * 16807) % 2147483647; hiss[i] = 0.1 * (s / 1073741823.5 - 1); }
+  const at = (p, key, fps) => { let sum = 0, k = 0; play(p, { sr: SR, fps, spectrum: key === 'tone' }, (t, b) => { if (t > 5 && t < 7.5) { sum += b[key]; k++; } }); return sum / k; };
+  const tone = [at(chord, 'tone'), at(hiss, 'tone')], busy = [at(chord, 'busy'), at(taps(2), 'busy'), at(taps(7), 'busy'), at(taps(7), 'busy', 120)];
+  test('tone: a chord against noise', tone[0] - tone[1] > 0.4, show(tone));
+  test('busy: held, two a second, seven a second', busy[0] < 0.05 && busy[1] > 0.1 && busy[1] < 0.4 && busy[2] > 0.5 && Math.abs(busy[2] - busy[3]) < 0.02, show(busy));
+}
+
 // ---- left to right ----
 if (mine()) {
   const n = 4 * SR, one = s => { const p = new Float32Array(n); for (let i = 0; i < n; i++) { s = (s * 16807) % 2147483647; p[i] = 0.2 * (s / 1073741823.5 - 1); } return p; };

@@ -31,6 +31,8 @@
  *   energy[b]       the band's plain level, not evened out (bass always wins)
  *   level           overall loudness against the song's loudest moments
  *   tonal[b]        0 noisy .. 1 a pure tone
+ *   tone            the same for the whole mix: 0 drums and noise .. 1 held notes
+ *   busy            how much is being struck lately: 0 nothing .. 1 non-stop
  *   bright          where the weight of the sound sits: 0 all bass .. 1 all air
  *   quiet           rises to 1 over a rest, snaps back on sound
  *   white[512]      the full spectrum, 30 Hz to 16 kHz in equal steps per octave,
@@ -63,6 +65,7 @@
   // how far env moves per unit of energy above the band's average. Highs swing over fewer dB
   const LOUDER = [1.0, 0.95, 1.05, 1.1, 1.27, 1.38, 1.5, 1.63];
   const AVERAGE_T = 3;       // s of a band's own recent past it is compared with
+  const BUSY_T = 1.5, BUSY_RATE = 9; // s; full-strength hits a second that count as non-stop
   const COLUMNS = 512, WHITE_LOW = 30, WHITE_HIGH = 16000, WHITE_T = 6; // the evened-out spectrum
   const SHOW_LEVEL = 0.10;   // energy below this is mostly hiss: don't blow it up
 
@@ -529,7 +532,7 @@
       N, EDGES, energy, env, envSlow, onset, tonal, flow, pan, width, white,
       chroma: notes.chroma, noteOnset: notes.noteOnset,
       lowTransient: 0, snareTransient: 0, attack: 0, lift: 0.5, trend: 0, drop: 0,
-      low: 0, mid: 0, high: 0, level: 0, bright: 0, flowAll: 0, quiet: 0, wake: 0,
+      low: 0, mid: 0, high: 0, level: 0, bright: 0, tone: 0, busy: 0, flowAll: 0, quiet: 0, wake: 0,
       bpm: 0, beatPhase: 0, beatConf: 0, beat: 0, lowRms: 0, lowRef: 0,
 
       update(dt, audio) {
@@ -564,6 +567,8 @@
         let any = Math.max(this.lowTransient, this.snareTransient);
         for (let b = 0; b < N; b++) any = Math.max(any, onset[b]);
 
+        this.busy = Math.min(1, this.busy * Math.exp(-dt / BUSY_T) + any / (BUSY_RATE * BUSY_T));
+
         // ---- loudness and rests ----
         let rms = 0;
         if (td) for (let i = 0; i < td.length; i++) rms += td[i] * td[i];
@@ -591,7 +596,7 @@
         }
         // compared with its own recent past; at the start of a song that is all there is
         const kAvg = Math.max(1 - Math.exp(-dt / AVERAGE_T), Math.min(1, dt / Math.max(heard, dt)));
-        let weight = 0, where = 0;
+        let weight = 0, where = 0, tones = 0;
         for (let b = 0; b < N; b++) {
           const n = Math.max(1, binN[b]);
           full[b] = sum[b] / (n * 255);
@@ -607,12 +612,13 @@
           const flat = Math.exp(logSum[b] / n) / Math.max(1e-6, linSum[b] / n);
           tonal[b] = ease(tonal[b], Math.max(0, Math.min(1, (0.85 - flat) / 0.35)), 0.40);
           const p = full[b] * full[b];
-          weight += p; where += p * b / (N - 1);
+          weight += p; where += p * b / (N - 1); tones += p * tonal[b];
         }
         this.low = (env[0] + env[1]) / 2;
         this.mid = (env[2] + env[3] + env[4]) / 3;
         this.high = (env[5] + env[6] + env[7]) / 3;
         this.bright = ease(this.bright, weight > 1e-4 ? where / weight : 0, 0.10);
+        this.tone = ease(this.tone, weight > 1e-4 ? tones / weight : 0, 0.10);
         this.flowAll += dt * (0.05 + this.level * 1.2);
 
         // ---- every frequency against its own average: treble as tall as bass ----
