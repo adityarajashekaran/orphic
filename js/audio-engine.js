@@ -18,6 +18,11 @@
 
   const FFT_SIZE = 4096; // 2048 frequency bins; ~10.7 Hz/bin at 44.1k
 
+  // Chromium treats any captured audio as a voice call unless told otherwise:
+  // plain `audio: true` turns all three on and mixes to mono. They strip out
+  // whatever isn't speech, drums first, so EVERY capture must ask for raw sound.
+  const RAW_AUDIO = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+
   class AudioEngine {
     constructor() {
       this.ctx = null;
@@ -90,13 +95,11 @@
         // ("Video was requested, but no video stream was provided"), and a
         // screen track would cost the Screen Recording permission on macOS
         video: false,
-        audio: true,
+        audio: { ...RAW_AUDIO },
       } : {
         video: true, // a video track is mandatory; stopped below
         audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
+          ...RAW_AUDIO,
           suppressLocalAudioPlayback: false, // keep hearing the source
         },
         selfBrowserSurface: 'exclude',  // capturing ourselves is never useful
@@ -144,11 +147,7 @@
      *  visualizer sees the real waveform rather than voice-processed audio. */
     async enableMic(deviceId) {
       this._ensureContext();
-      const audio = {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      };
+      const audio = { ...RAW_AUDIO };
       if (deviceId) audio.deviceId = { exact: deviceId };
       let stream;
       try {
@@ -158,7 +157,7 @@
         if (deviceId && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) {
           this.micDeviceId = null;
           stream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+            audio: { ...RAW_AUDIO },
             video: false,
           });
         } else {
