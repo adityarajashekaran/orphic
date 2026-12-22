@@ -477,7 +477,7 @@
     const NEAR_TOP = 1.5; // dB: it must come back this close to the fullest the song has been
     const BINS = 24, EACH = 0.25; // the last six seconds
     const STEEP = 6;      // dB of steady climb in that time: as steep as builds come
-    const USUAL_T = 15, HELD_T = 1, HELD_FROM = 3, HELD_FULL = 12; // s, s; dB below the last while
+    const USUAL_T = 15, HELD_T = 0.6, HELD_FROM = 2, HELD_FULL = 11; // s, s; dB below the last while
     let fast = 0, slow = 0, usual = 0, held = 0, heard = 0, since = REST, back = 0, timer = 0, sum = 0, n = 0;
     const past = [];
     return {

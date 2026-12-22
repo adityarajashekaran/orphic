@@ -264,7 +264,7 @@
       const BIG_DROP = 0.68;  // of bands.drop: smaller jumps are just a new passage
       const DROP_WAIT = 0.25; // s: how long a drop may wait for a hit to land on
       const WAVE_LIFE = 1.5;  // s
-      let tense = 0, dropDue = 0, dropAge = 0, wave = null, glow = 0, width = 1;
+      let tense = 0, letGo = 0, dropDue = 0, dropAge = 0, wave = null, glow = 0, width = 1;
       const waveV = new Float32Array(3);
       let kickOwn = 0; // 0..1: how much a kick has taken orb 1 over right now
 
@@ -471,8 +471,13 @@
       function physics(dt, t, f) {
         const q = f.quiet;
         size = SIZE_THIN + (SIZE_FULL - SIZE_THIN) * (ba.lift * (1 - q) + 0.5 * q);
-        const pull = Math.max(ba.hold, ba.trend * (1 - ba.lift)) * (1 - q);
-        tense += (pull - tense) * (1 - Math.exp(-dt / (pull > tense ? 0.9 : 0.10)));
+        // (the curve makes small dips in the music show too)
+        const pull = Math.pow(Math.max(0, ba.hold, ba.trend * (1 - ba.lift)), 0.75) * (1 - q);
+        const was = tense;
+        tense += (pull - tense) * (1 - Math.exp(-dt / (pull > tense ? 0.55 : 0.10)));
+        // letting go: a firm push home for a moment, instead of the usual drift
+        letGo = Math.min(1, letGo * Math.exp(-dt / 0.45) + Math.max(0, was - tense) * 2.5);
+        const homing = 9 + 30 * letGo, drag = 4 + 5 * letGo;
         if (wave && (wave.age += dt) > WAVE_LIFE) wave = null;
         const lit = wave && wave.age < 0.5 ? wave.power : 0;
         glow += (lit - glow) * (1 - Math.exp(-dt / (lit > glow ? 0.10 : 1.2)));
@@ -537,7 +542,7 @@
         // barely budges, light treble scatters and drifts back
         for (let i = 0; i < N; i++) {
           const homeX = hx[i] + (width / 2 - hx[i]) * DRAW_IN * tense;
-          let ax = (homeX - px[i]) * 9, ay = (hy[i] - py[i]) * 9;
+          let ax = (homeX - px[i]) * homing, ay = (hy[i] - py[i]) * homing;
           for (let j = 0; j < N; j++) {
             if (j === i) continue;
             const dx = px[i] - px[j], dy = py[i] - py[j];
@@ -549,8 +554,8 @@
               ax += dx / dd * push; ay += dy / dd * push;
             }
           }
-          vx[i] = (vx[i] + ax * dt) * Math.exp(-dt * 4.0);
-          vy[i] = (vy[i] + ay * dt) * Math.exp(-dt * 4.0);
+          vx[i] = (vx[i] + ax * dt) * Math.exp(-dt * drag);
+          vy[i] = (vy[i] + ay * dt) * Math.exp(-dt * drag);
           px[i] += vx[i] * dt; py[i] += vy[i] * dt;
         }
         // rings expand with slight deceleration and fade
