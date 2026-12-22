@@ -242,7 +242,7 @@
           for (let i = 0; i < td.length; i++) td[i] = 0;
         }
         audioTex.update();
-        bandAnalysis.update(dt, { engine, f: features });
+        bandAnalysis.update(dt, { engine, f: features, synthetic: true });
         if (scene.update) scene.update(dt, audio, st);
         scene.render(null, audio, st);
       }
