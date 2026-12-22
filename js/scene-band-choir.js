@@ -37,6 +37,7 @@
   const SCENE_FRAG = M.FRAG_HEADER + M.GLSL_LIB + `
   uniform vec2 uRes;
   uniform float uTime, uQuiet, uBurst, uWarm;
+  uniform float uLift;      // -0.5 the song's thinnest passage .. 0.5 its fullest
   uniform float uCx[8], uCy[8], uCr[8];
   uniform float uEnv[8], uPun[8], uHum[8], uFiz[8], uSpk[8];
   uniform float uP1[8], uP2[8];
@@ -64,7 +65,7 @@
     vec2 bp = p * 1.4 + vec2(uTime * 0.015, -uTime * 0.007);
     float wash = fbm(bp) * 0.6 + fbm(bp * 0.47 + 31.7 - uTime * 0.01) * 0.4;
     vec3 col = mix(vec3(0.020, 0.028, 0.062), vec3(0.055, 0.032, 0.030), uWarm * 0.55)
-               * (0.75 + wash * 0.85);
+               * (0.75 + wash * 0.85) * (1.0 + 1.1 * uLift);
     col += vec3(0.05, 0.07, 0.13) * pow(wash, 3.0) * 0.5;
 
     float aa = 1.5 / uRes.y;
@@ -111,8 +112,8 @@
              * rim * (0.28 + es * 0.9 + pu * 2.2 + hu * 0.45);
 
       // outer halo swells with smoothed energy — the "light" of the orb
-      float glow = exp(-max(d, 0.0) / (R * (0.18 + es * 0.26 + hu * 0.20 + pu * 0.10)));
-      col += base * glow * (1.0 - inside) * (0.07 + es * 0.32 + hu * 0.32 + pu * 0.45);
+      float glow = exp(-max(d, 0.0) / (R * ((0.18 + es * 0.26 + hu * 0.20) * (1.0 + 0.6 * uLift) + pu * 0.10)));
+      col += base * glow * (1.0 - inside) * ((0.07 + es * 0.32 + hu * 0.32) * (1.0 + uLift) + pu * 0.45);
 
       // orb 0 (the kick) DETONATES: a white-hot core flash + an outsized
       // halo blast, both keyed to pu (which for band 0 only loads on a real
@@ -233,6 +234,10 @@
       let kickAge = 1, snareAge = 1, nudge = 0;
       const KICK_YIELD = 0.5, BACKBEAT_T = 8; // s: how long a song counts as having snares
       let backbeat = 0; // 0..1: does this song have snares right now
+      // SECTIONS: a chorus stays bigger than its verse. Everything scales
+      // together, hits included, so a punch keeps its proportions in both.
+      const SIZE_THIN = 0.86, SIZE_FULL = 1.06; // (any fuller and orb 0 runs off the frame)
+      let size = 1;
       let kickOwn = 0; // 0..1: how much a kick has taken orb 1 over right now
 
       /** Read the neutral per-band measurements and decide what they MEAN for
@@ -392,7 +397,7 @@
           // (a clearly smaller hit rides on top instead: it must not cut a big one short)
           if (sinceKick < RING_ON && kickStrength > lastHit * 0.7) {
             // (nothing worth peeling off once the old boom has shrunk back)
-            if (rad[0] > baseR[0] * 1.2) {
+            if (rad[0] > baseR[0] * 1.2 * size) {
               if (ghosts.length === 3) ghosts.shift();
               ghosts.push({ r: rad[0], age: 0, p1: ph1[0], p2: ph2[0] });
             }
@@ -432,6 +437,7 @@
 
       function physics(dt, t, f) {
         const q = f.quiet;
+        size = SIZE_THIN + (SIZE_FULL - SIZE_THIN) * (ba.lift * (1 - q) + 0.5 * q);
         for (let i = 0; i < N; i++) {
           // while a kick owns orb 1, freeze its own motion/swell so it shows
           // nothing of its own (own1 = 1 for every other orb, always)
@@ -480,7 +486,7 @@
           // overshoot is the point, runaway is not — only orb 0 gets the
           // taller ceiling so the kick anchor booms biggest
           const ceil = i === 0 ? 1.7 : 1.55;
-          rad[i] = Math.min(baseR[i] * ceil, Math.max(baseR[i] * 0.6, rr[i]));
+          rad[i] = size * Math.min(baseR[i] * ceil, Math.max(baseR[i] * 0.6, rr[i]));
         }
         // soft packing: weak home spring + collision repulsion, heavy bass
         // barely budges, light treble scatters and drifts back
@@ -546,7 +552,7 @@
           pScene.use()
             .v2('uRes', sceneT.w, sceneT.h)
             .f('uTime', t).f('uQuiet', audio.f.quiet).f('uBurst', audio.f.burst)
-            .f('uWarm', warm)
+            .f('uWarm', warm).f('uLift', (ba.lift - 0.5) * (1 - audio.f.quiet))
             .fv('uCx', px).fv('uCy', py).fv('uCr', uCrA)
             .fv('uEnv', uEnvA).fv('uPun', uPunA).fv('uHum', uHumA)
             .fv('uFiz', uFizA).fv('uSpk', uSpkA)
