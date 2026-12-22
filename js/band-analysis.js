@@ -21,15 +21,21 @@
  *                     decision, not ours.
  *   tonal[b]    0..1  tonality (0 noisy → 1 pure tone), from spectral flatness
  * Scalar:
- *   lowTransient 0..1 low-latency TIME-DOMAIN low-frequency (kick) transient
- *                     strength, non-zero for exactly ONE frame per event. It
- *                     means "the low end just JUMPED", never "the low end is
- *                     loud": a held bass note is one event at most, however
- *                     long it rings. (A plucked bass note is still a genuine
- *                     low transient — kick-vs-bass is not decidable at this
- *                     latency.) Time-domain because the FFT path is ~80ms late
- *                     on kicks, and evaluated on a fixed 2ms audio clock so the
- *                     display's refresh rate cannot change what is detected.
+ *   lowTransient 0..1 low-latency TIME-DOMAIN kick strength, non-zero for
+ *                     exactly ONE frame per event, usually 20-50ms after it
+ *                     starts. A sudden low hit is nominated here and judged by
+ *                     a small learned model (kick-model.js), so bass notes,
+ *                     wobbles and snares are meant to stay out. The song's own
+ *                     kick level is learned as it plays: ~0.92 is "a normal kick
+ *                     here" in any mix, and a hit the model doubts reports less.
+ *                     Time-domain because the FFT path is ~80ms late on kicks,
+ *                     and evaluated on a fixed 2ms audio clock so refresh rate
+ *                     cannot change the result.
+ *                     Below 0.4 = a SOFT kick: far weaker than this song's main
+ *                     ones, the in-between hits people don't tap along to.
+ *   snareTransient 0..1 the same for snares and claps: one frame per hit, own
+ *                     model, also on the time-domain clock. A drum that is kick
+ *                     AND snare can report both, a few ms apart.
  *   lowRms, lowRef    the detector's raw envelope (this frame's peak) and its
  *                     trailing reference (exposed for the band-scope view)
  *
@@ -53,28 +59,45 @@
   // ---- low transient (kick) detector, all times in seconds ----
   const LOW_HOP = 0.002;     // envelope grid: detection runs per hop, not per frame
   const LOW_RMS = 0.020;     // envelope window — one full cycle at 50 Hz
-  const LOW_WARM = 0.008;    // lets the 150 Hz low-pass settle before we trust it
-  const LOW_ABS = 0.020;     // absolute floor: nothing quieter is an event
+  const LOW_WARM = 0.008;    // lets the 150 Hz low-pass settle first, when there's room
+  const LOW_ABS = 0.008;     // absolute floor: nothing quieter is an event
   const LOW_OVER = 1.25;     // must stand this far above the trailing reference...
   const LOW_RISE = 1.2;      // ...AND this far above the LOUDEST moment
   const LOW_BACK_T = 0.100;  //    from this long ago...
   const LOW_GAP_T = 0.024;   //    until this long ago (leaves room for the attack)
-  const LOW_SUDDEN = 2.0;    // ...and climbing this many times faster than just before
+  const LOW_SUDDEN = 1.5;    // ...and climbing this many times faster than just before
   // second way in, for a kick landing while the last one still booms: its
   // ATTACK (knock, ~150-400 Hz) stands out even when the low end is already full
   const ATK_RMS = 0.010;     // attack envelope window
-  const ATK_RISE = 1.8;      // attack must beat its own recent loudest by this...
-  const ATK_BACK_T = 0.080;  //    from this long ago...
+  const ATK_RISE = 1.3;      // attack must beat its own recent loudest by this...
+  const ATK_BACK_T = 0.060;  //    from this long ago...
   const ATK_GAP_T = 0.036;   //    until this long ago; an attack stays valid this long,
                              //    because a sweeping kick knocks first and booms after
   const ATK_SHARE = 0.25;    // ...and be a real part of the low end, not a stray tick
-  const ATK_MOST = 0.9;      // ...but not all of it: a kick has a body underneath
-  const ATK_NOISE = 0.14;    // ...without fresh noise above it (600-2500 Hz): a kick's
-                             //    click is gone in a few ms, a snare's rattle is not
+  const ATK_MOST = 1.3;      // ...but not all of it: a kick has a body underneath
   const ATK_LIFT = 1.1;      // ...while the low end itself lifts from its recent dip
-  const LOW_REFR = 0.085;    // ~12 events/s ceiling: trap doubles (107ms at 140bpm) fit
-  const LOW_PEAK_T = 0.010;  // measure strength this long after the attack starts
-  const LOW_FULL = 1.6;      // strength 0.45 = this far above the reference; 2x that = 0.95
+  const LOW_REFR = 0.065;    // ~15 events/s ceiling: fast rolls (85ms apart) fit
+  // The triggers above only nominate. Whether an event IS a kick is decided by two
+  // small networks in kick-model.js: one 10 ms in, which may only say yes when it is
+  // sure, and one 24 ms in, which settles the rest.
+  const SURE = 2.5;          // early score that fires at once
+  const LIKELY = 0.3;        // late score that counts as a kick...
+  const CERTAIN = 1.8;       // ...and the score where it punches at full strength
+  // Soft kicks: compared with this song's usual kick, both the knock and the body are weak
+  const SOFT = 0.75;         // ...under this share of it
+  const SOFT_OUT = 0.3;      // reported strength (a main kick never goes below 0.4)
+  // snares and claps
+  const SNARE_RISE = 1.3;    // nominate when the crack (400 Hz-6 kHz) beats its recent loudest by this
+  const SNARE_WEAK = 1.10;   // ...or, under busy vocals, by only this: but a clear one restarts it
+  const SNARE_FLOOR = 0.03;  // ...and is at least this share of the song's loudness
+  const SNARE_LIKELY = 0.8;  // late score that counts as a snare
+  const SNARE_REFR = 0.080;  // no two snares closer than this
+  const KICK_LEARN = 0.3;    // how far each kick moves the song's learned kick level
+  // how fast the memory of the song's loudness fades. Longer (30 s) judged a quiet
+  // section against the loud one before it, and threw out its clearest drums
+  const MIX_HALF_T = 3;      // s, half-life
+  const QUIET_T = 1.0;       // silence this long = a new song: forget it
+  const RETRY_T = 0.008;     // after a rejected event, listen again this soon
   const LOW_REF_T = 0.8;     // trailing reference time constant
 
   /** How many samples arrived since the last frame, measured from the audio
@@ -102,39 +125,157 @@
     };
   }
 
+  /** What an event sounds like: the energy in eight bands, just before it and as
+   * it unfolds, relative to how loud the song is. Runs on every new sample with
+   * its own filters, as sub bass needs a longer memory than one frame of audio. */
+  function makeKickEar() {
+    const { edges, early, late, snare } = M.KICK_MODEL;
+    const B = edges.length - 1, HOPS = 64;
+    const power = new Float64Array(HOPS * B), state = new Float64Array(4 * B), sum = new Float64Array(B);
+    let idx = 0;
+    /** power in bands lo..hi, `back` hops ago */
+    const at = (back, lo, hi) => {
+      let p = 0;
+      for (let b = lo, h = (idx - 1 - back + 2 * HOPS) % HOPS; b <= hi; b++) p += power[h * B + b];
+      return p;
+    };
+    /** score (> 0: more likely this drum than not), `since` hops into the event */
+    function score(net, since, level) {
+      let total = net.c;
+      const x = [], floor = (level * 0.003) ** 2;
+      for (const [from, to] of net.bins) { // hops relative to the trigger
+        for (let b = 0; b < B; b++) {
+          let p = 0;
+          for (let h = from + 1; h <= to; h++) p += power[((idx - 1 - since + h + 2 * HOPS) % HOPS) * B + b];
+          x.push(0.5 * Math.log(Math.max(p / (to - from), 1e-10) + floor) - Math.log(level + 1e-4));
+        }
+      }
+      for (let n = 0; n < net.w.length; n++) {
+        let a = net.b[n];
+        for (let i = 0; i < x.length; i++) a += net.w[n][i] * x[i];
+        total += net.v[n] * Math.tanh(a);
+      }
+      return total;
+    }
+    return {
+      earlyAt: early.at, lateAt: late.at,
+      push(td, from, n, sr) {
+        sum.fill(0);
+        for (let b = 0; b < B; b++) {
+          const kh = 1 - Math.exp(-2 * Math.PI * edges[b] / sr), kt = 1 - Math.exp(-2 * Math.PI * edges[b + 1] / sr);
+          let [h1, h2, t1, t2] = state.subarray(4 * b, 4 * b + 4);
+          for (let i = Math.max(0, from); i < from + n; i++) { // two-pole high-pass, two-pole low-pass
+            h1 += (td[i] - h1) * kh; const x = td[i] - h1;
+            h2 += (x - h2) * kh;
+            t1 += (x - h2 - t1) * kt;
+            t2 += (t1 - t2) * kt;
+            sum[b] += t2 * t2;
+          }
+          state[4 * b] = h1; state[4 * b + 1] = h2; state[4 * b + 2] = t1; state[4 * b + 3] = t2;
+          power[idx * B + b] = sum[b] / n;
+        }
+        idx = (idx + 1) % HOPS;
+      },
+      early: (since, level) => score(early, since, level),
+      late: (since, level) => score(late, since, level),
+      at, snare: { earlyAt: snare.early.at, lateAt: snare.late.at,
+        early: (since, level) => score(snare.early, since, level),
+        late: (since, level) => score(snare.late, since, level) },
+      /** what a hit added to bands lo..hi: its loudest hop, less what already sounded */
+      added(since, lo, hi) {
+        let top = 0, was = 0;
+        for (let b = 0; b <= since + 10; b++) top = Math.max(top, at(b, lo, hi));
+        for (let b = since + 11; b <= since + 40; b++) was += at(b, lo, hi) / 30;
+        return Math.sqrt(Math.max(1e-12, top - was));
+      },
+    };
+  }
+
+  /** A normal hit of this song lands near 0.92, however loud the song. A quieter
+   * one still punches; only doubt about what it is makes it weaker. */
+  function strength(size, usual, doubt) {
+    const s = 0.92 + 0.35 * Math.log(size / (usual || size));
+    return Math.max(0.4, Math.min(1, Math.max(0.8, s)) * (1 - 0.3 * doubt));
+  }
+
+  /** Snares and claps: nominated by a sudden crack, judged by the same kind of
+   * model as kicks. Shares the kick detector's ear, one step per hop. */
+  function makeSnareDetector(ear) {
+    const BACK = 30, GAP = 5, crackHist = new Float32Array(BACK + 1);
+    const REFR = Math.round(SNARE_REFR / LOW_HOP), { earlyAt, lateAt } = ear.snare;
+    const kMix = Math.pow(0.5, LOW_HOP / MIX_HALF_T), QUIET_HOPS = Math.round(QUIET_T / LOW_HOP);
+    let idx = 0, since = REFR, fired = false, weak = false, level = 0, usual = 0, peak = 0, hush = 0;
+    return function step() {
+      let crack = 0, all = 0;
+      for (let b = 0; b < 3; b++) crack += ear.at(b, 4, 6) / 3;
+      for (let b = 0; b < 10; b++) all += ear.at(b, 0, 7) / 10;
+      crack = Math.sqrt(crack); all = Math.sqrt(all);
+      level = Math.max(all, level * kMix);
+      hush = all < 0.002 ? hush + 1 : 0;
+      if (hush > QUIET_HOPS) level = usual = 0;
+      let before = 0; // loudest crack from BACK to GAP hops ago
+      for (let b = GAP; b <= BACK; b++) before = Math.max(before, crackHist[(idx - b + 2 * (BACK + 1)) % (BACK + 1)]);
+      crackHist[idx] = crack; idx = (idx + 1) % (BACK + 1);
+      since++;
+      const heard = crack > 0.002 && crack > level * SNARE_FLOOR;
+      const clear = heard && crack > before * SNARE_RISE;
+      if (since <= lateAt && !(weak && !fired && clear)) {
+        peak = Math.max(peak, crack);
+        let out = 0;
+        if (since === earlyAt && ear.snare.early(since, level) > SURE) {
+          fired = true; out = strength(peak, usual, 0);
+        }
+        if (since === lateAt) {
+          if (!fired) {
+            const z = ear.snare.late(since, level);
+            fired = z > SNARE_LIKELY;
+            if (fired) out = strength(peak, usual, Math.max(0, (CERTAIN - z) / (CERTAIN - SNARE_LIKELY)));
+          }
+          if (fired) usual += (peak - usual) * (usual ? KICK_LEARN : 1);
+          else since = REFR; // listen again at once
+        }
+        return out;
+      }
+      if (clear ? since >= REFR || (weak && !fired) : heard && since >= REFR && crack > before * SNARE_WEAK) {
+        since = 0; peak = crack; fired = false; weak = !clear;
+      }
+      return 0;
+    };
+  }
+
   /** Low-frequency transient detector.
    *
    * Each frame it walks the audio that arrived since the last one in fixed 2ms
-   * hops, so 30, 60 and 120fps displays all examine the same envelope. An event
-   * must beat the loudest moment of the last 100ms, not just the average level:
-   *   - a held note never can, however loud (on level alone it re-fired every
-   *     refractory period until the average caught up);
-   *   - two bass notes beating together swell gradually, so the climb must
-   *     also be sudden: steeper than the climb just before it;
-   *   - a kick landing ON TOP of sustained bass does, because it adds to it.
-   * A second kick close behind the first often can't beat it either (the boom is
-   * still ringing, or the sample was cut off and restarted at the same level), so
-   * a fresh ATTACK — higher-pitched than any boom — is accepted as well.
-   * The trailing average is only a sanity check that the event matters. */
+   * hops, so 30, 60 and 120fps displays all examine the same envelope. Two cheap
+   * tests nominate an event, and are deliberately generous:
+   *   - JUMPED: the low end suddenly beats its own recent loudest moment, which
+   *     a held note never can, but a kick on top of held bass does;
+   *   - STRUCK: a fresh knock, higher-pitched than any boom, for a second kick
+   *     landing while the first still rings.
+   * The kick ear then decides whether it really was a kick. */
   function makeLowDetector() {
     const BACK_HOPS = Math.round(LOW_BACK_T / LOW_HOP);
     const GAP_HOPS = Math.round(LOW_GAP_T / LOW_HOP);
     const REFR_HOPS = Math.round(LOW_REFR / LOW_HOP);
-    const PEAK_HOPS = Math.round(LOW_PEAK_T / LOW_HOP);
     const kRef = 1 - Math.exp(-LOW_HOP / LOW_REF_T);
     const ATK_HOPS = Math.round(ATK_BACK_T / LOW_HOP);
     const ATK_GAP = Math.round(ATK_GAP_T / LOW_HOP);
     const hist = new Float32Array(BACK_HOPS); // ring: the last LOW_BACK_T of envelope
     const atkHist = new Float32Array(BACK_HOPS); // same, for the attack band
-    const midHist = new Float32Array(BACK_HOPS); // same, for the noise above it
     let histIdx = 0, owed = 0, ref = 0.01;
     let since = REFR_HOPS;         // hops since the last event's attack
-    let pending = false, peak = 0, bar = 0;
+    const ear = makeKickEar(), snareStep = makeSnareDetector(ear);
+    let peak = 0, earlyPeak = 0, fired = false; // the event being judged
+    let earlyLevel = 0, lateLevel = 0; // how big this song's kicks are at each judgement
+    let mixLevel = 0, hush = 0;        // how loud the song is
+    let knockLevel = 0, bodyLevel = 0; // what its main kicks add above and below 110 Hz
+    const kMix = Math.pow(0.5, LOW_HOP / MIX_HALF_T);
+    const QUIET_HOPS = Math.round(QUIET_T / LOW_HOP), RETRY_HOPS = Math.round(RETRY_T / LOW_HOP);
     const arrived = makeSampleClock();
-    let cum = null, atkCum = null, midCum = null; // running energy per band
+    let cum = null, atkCum = null, mixCum = null; // running energy per band
 
     /** Advance one hop; returns the strength if an event completes on it. */
-    function step(e, atk, mid) {
+    function step(e, atk, mix) {
       // histIdx is the oldest entry; stop GAP_HOPS short of the newest
       let before = 0;
       for (let i = 0; i < BACK_HOPS - GAP_HOPS; i++) {
@@ -147,31 +288,48 @@
       for (let i = ATK_GAP; i <= ATK_HOPS; i++) atkBefore = Math.max(atkBefore, atkHist[at(i)]);
       for (let i = 1; i < ATK_GAP; i++) atkPeak = Math.max(atkPeak, atkHist[at(i)]);
       for (let i = 1; i <= GAP_HOPS; i++) dip = Math.min(dip, hist[at(i)]);
-      const midWas = midHist[at(ATK_GAP)]; // only NEW noise counts, not the mix's own
-      const noise = Math.sqrt(Math.max(0, mid * mid - midWas * midWas));
       hist[histIdx] = e;
       atkHist[histIdx] = atk;
-      midHist[histIdx] = mid;
       histIdx = (histIdx + 1) % BACK_HOPS;
       since++;
+      mixLevel = Math.max(mix, mixLevel * kMix);
+      hush = mix < 0.002 ? hush + 1 : 0;
+      if (hush > QUIET_HOPS) mixLevel = earlyLevel = lateLevel = knockLevel = bodyLevel = 0;
       let out = 0;
-      if (pending) {
-        // strength is read a fixed time into the attack: sampling it whenever
-        // a frame happened to land made it depend on the refresh rate
+      if (since <= ear.lateAt) {
+        // judged at fixed times into the attack: doing it whenever a frame
+        // happened to land made it depend on the refresh rate
         if (e > peak) peak = e;
-        if (since >= PEAK_HOPS) {
-          pending = false;
-          out = Math.min(1, Math.max(0.4, 0.45 + 0.5 * Math.log2(peak / bar)));
+        if (since === ear.earlyAt) {
+          earlyPeak = peak;
+          // (one that looks soft so far waits for the closer look)
+          fired = ear.early(since, mixLevel) > SURE && ear.added(since, 2, 3) >= SOFT * knockLevel;
+          if (fired) out = strength(peak, earlyLevel, 0);
+        }
+        if (since === ear.lateAt) {
+          if (!fired) {
+            const z = ear.late(since, mixLevel);
+            fired = z > LIKELY;
+            if (fired) out = strength(peak, lateLevel, Math.max(0, (CERTAIN - z) / (CERTAIN - LIKELY)));
+          }
+          if (fired) {
+            const knock = ear.added(since, 2, 3), body = ear.added(since, 0, 1);
+            if (out && knock < SOFT * knockLevel && body < SOFT * bodyLevel) out = SOFT_OUT;
+            // rises fast, sinks slowly: soft hits in between must not drag it down
+            knockLevel += (knock - knockLevel) * (knock > knockLevel ? 0.5 : 0.15);
+            bodyLevel += (body - bodyLevel) * (body > bodyLevel ? 0.5 : 0.15);
+            earlyLevel += (earlyPeak - earlyLevel) * (earlyLevel ? KICK_LEARN : 1);
+            lateLevel += (peak - lateLevel) * (lateLevel ? KICK_LEARN : 1);
+          } else since = REFR_HOPS - RETRY_HOPS;
         }
       } else if (since >= REFR_HOPS) {
         const jumped = e > ref * LOW_OVER && e > before * LOW_RISE
                        && e - near > (near - far) * LOW_SUDDEN;
         const struck = e > ref && atkPeak > atkBefore * ATK_RISE
                        && atkPeak > e * ATK_SHARE && atkPeak < e * ATK_MOST
-                       && e > dip * ATK_LIFT && noise < atkPeak * ATK_NOISE;
+                       && e > dip * ATK_LIFT;
         if (e > LOW_ABS && (jumped || struck)) {
-          pending = true; since = 0; peak = e;
-          bar = Math.max(ref * LOW_FULL, LOW_ABS);
+          since = 0; peak = e; fired = false;
         }
       }
       ref = Math.max(0.004, ref + (e - ref) * kRef);
@@ -179,9 +337,9 @@
     }
 
     return {
-      strength: 0, rms: 0, ref,
+      strength: 0, snare: 0, rms: 0, ref,
       update(dt, td, sr) {
-        this.strength = 0;
+        this.strength = this.snare = 0;
         const L = td.length;
         const hop = Math.max(1, Math.round(sr * LOW_HOP));
         const rmsN = Math.round(sr * LOW_RMS), warmN = Math.round(sr * LOW_WARM);
@@ -189,20 +347,20 @@
         let n = Math.floor(owed / hop);
         owed -= n * hop; // newest samples not yet making a whole hop
         // a stalled frame can owe more audio than the window still holds: the
-        // lost part can't be examined, but its time did pass
-        const most = Math.max(1, Math.floor((L - owed - rmsN - warmN) / hop));
+        // lost part can't be examined, but its time did pass. (Warm-up is a luxury:
+        // at 96 kHz the window is so short that insisting on it would skip audio.)
+        const most = Math.max(1, Math.floor((L - owed - rmsN) / hop));
         if (n > most) { since += n - most; n = most; }
         if (n < 1) return;
 
         // two-pole low-pass at 150 Hz over just the stretch these hops need
         const need = Math.min(L - owed, (n - 1) * hop + rmsN + warmN);
         const o = L - owed - need;
-        if (!cum || cum.length !== L) { cum = new Float64Array(L); atkCum = new Float64Array(L); midCum = new Float64Array(L); }
+        if (!cum || cum.length !== L) { cum = new Float64Array(L); atkCum = new Float64Array(L); mixCum = new Float64Array(L); }
         const atkN = Math.round(sr * ATK_RMS);
         const kh = 1 - Math.exp(-2 * Math.PI * 150 / sr), kt = 1 - Math.exp(-2 * Math.PI * 400 / sr);
-        const mh = 1 - Math.exp(-2 * Math.PI * 600 / sr), mt = 1 - Math.exp(-2 * Math.PI * 2500 / sr);
         let h1 = 0, h2 = 0, t1 = 0, t2 = 0, atkRun = 0;
-        let m1 = 0, m2 = 0, n1 = 0, n2 = 0, midRun = 0;
+        let mixRun = 0;
         const ka = 1 - Math.exp(-2 * Math.PI * 150 / sr);
         let lp = 0, lp2 = 0, run = 0;
         for (let i = 0; i < need; i++) {
@@ -218,23 +376,19 @@
           t2 += (t1 - t2) * kt;
           atkRun += t2 * t2;
           atkCum[i] = atkRun;
-          // noise band: the same shape, 600-2500 Hz
-          m1 += (td[o + i] - m1) * mh;
-          const y = td[o + i] - m1;
-          m2 += (y - m2) * mh;
-          n1 += (y - m2 - n1) * mt;
-          n2 += (n1 - n2) * mt;
-          midRun += n2 * n2;
-          midCum[i] = midRun;
+          mixRun += td[o + i] * td[o + i];
+          mixCum[i] = mixRun;
         }
         this.rms = 0;
         for (let k = n - 1; k >= 0; k--) { // oldest hop first
           const end = need - 1 - k * hop;
+          ear.push(td, o + end + 1 - hop, hop, sr);
+          this.snare = Math.max(this.snare, snareStep());
           const e = Math.sqrt(Math.max(0, cum[end] - cum[end - rmsN]) / rmsN);
           if (e > this.rms) this.rms = e;
           const atk = Math.sqrt(Math.max(0, atkCum[end] - atkCum[end - atkN]) / atkN);
-          const mid = Math.sqrt(Math.max(0, midCum[end] - midCum[end - atkN]) / atkN);
-          const s = step(e, atk, mid);
+          const mix = Math.sqrt(Math.max(0, mixCum[end] - mixCum[end - rmsN]) / rmsN);
+          const s = step(e, atk, mix);
           if (s > this.strength) this.strength = s;
         }
         this.ref = ref;
@@ -254,7 +408,7 @@
 
     return {
       N, EDGES, energy, env, envSlow, onset, tonal,
-      lowTransient: 0, lowRms: 0, lowRef: 0,
+      lowTransient: 0, snareTransient: 0, lowRms: 0, lowRef: 0,
 
       update(dt, audio) {
         const engine = audio.engine, f = audio.f;
@@ -275,10 +429,11 @@
         const sr = (engine.binHz || 10.77) * (td ? td.length : 4096);
 
         // ---- time-domain low-frequency transient (kick) measurement ----
-        this.lowTransient = 0;
+        this.lowTransient = this.snareTransient = 0;
         if (td && td.length >= 2048) {
           low.update(dt, td, sr);
           this.lowTransient = low.strength;
+          this.snareTransient = low.snare;
           this.lowRms = low.rms; this.lowRef = low.ref;
         }
         // Synthetic screenshot audio ONLY (main.js #shot-N): its waveform is

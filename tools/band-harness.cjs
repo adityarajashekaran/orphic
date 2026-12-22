@@ -4,10 +4,11 @@ const fs = require('fs'), path = require('path');
 
 const FFT = 4096;
 const ENGINE = path.join(__dirname, '../js/band-analysis.js');
+const MODEL = path.join(__dirname, '../js/kick-model.js');
 
-function loadBandAnalysis(file = ENGINE) {
+function loadBandAnalysis(file = ENGINE, model = MODEL) {
   const window = { ORPHIC: {} };
-  new Function('window', fs.readFileSync(file, 'utf8'))(window);
+  for (const src of [model, file]) new Function('window', fs.readFileSync(src, 'utf8'))(window);
   return window.ORPHIC.BandAnalysis();
 }
 
@@ -43,13 +44,13 @@ function byteSpectrum(td, fd) {
 }
 
 /** Play `pcm` and call onFrame(seconds, bands) every frame.
- *  opts: sr, fps, file (engine to load), spectrum (false skips the FFT when
+ *  opts: sr, fps, file (engine to load), model (its kick model), spectrum (false skips the FFT when
  *  only the kick detector matters), bassFast(t), synthetic,
  *  jitter (0..1 random frame-time variation), chunk (seconds: live capture
  *  delivers audio in bursts, so the newest sample can lag the frame clock) */
 function play(pcm, opts, onFrame) {
-  const { sr = 48000, fps = 60, file, spectrum = false, bassFast, synthetic, jitter = 0, chunk = 0 } = opts;
-  const bands = loadBandAnalysis(file);
+  const { sr = 48000, fps = 60, file, spectrum = false, bassFast, synthetic, jitter = 0, chunk = 0, model } = opts;
+  const bands = loadBandAnalysis(file, model);
   const engine = { freqData: new Uint8Array(FFT / 2), timeData: null, binHz: sr / FFT };
   const f = { bassFast: 0 }, secs = pcm.length / sr;
   const padded = new Float32Array(FFT + pcm.length + sr); // silence either side
@@ -68,11 +69,15 @@ function play(pcm, opts, onFrame) {
   }
 }
 
-/** Times and strengths of every low transient. */
-function kicks(pcm, opts = {}) {
-  const out = [];
-  play(pcm, opts, (t, b) => { if (b.lowTransient > 0) out.push({ t, s: b.lowTransient }); });
-  return out;
+/** Times and strengths of every kick and every snare. */
+function drums(pcm, opts = {}) {
+  const kicks = [], snares = [];
+  play(pcm, opts, (t, b) => {
+    if (b.lowTransient > 0) kicks.push({ t, s: b.lowTransient });
+    if (b.snareTransient > 0) snares.push({ t, s: b.snareTransient });
+  });
+  return { kicks, snares };
 }
+const kicks = (pcm, opts) => drums(pcm, opts).kicks;
 
-module.exports = { play, kicks };
+module.exports = { play, drums, kicks };

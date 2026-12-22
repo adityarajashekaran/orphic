@@ -1,7 +1,7 @@
-/* Kick-detector tests on signals whose true events are known exactly, run
+/* Kick and snare detector tests on signals whose true events are known exactly, run
  * through the real js/band-analysis.js.   npm run test:audio
  * Every case runs at several refresh rates: the answer must not change. */
-const { kicks } = require('./band-harness.cjs');
+const { drums, kicks } = require('./band-harness.cjs');
 const TAU = 2 * Math.PI, SECS = 8, WARM = 0.9;
 const LATE = 0.055; // a kick must be reported within this long, plus one frame
 
@@ -32,7 +32,7 @@ function hat(p, t) {
     p[o + i] += 0.15 * (n - last) * Math.exp(-i / SR / 0.02); last = n;
   }
 }
-function snare(p, t) {
+function drawSnare(p, t) {
   const o = Math.round(t * SR);
   for (let i = 0, seed = 5; i < 0.25 * SR && o + i < p.length; i++) {
     const s = i / SR; seed = (seed * 16807) % 2147483647;
@@ -64,18 +64,34 @@ function beat(gap, under, { amp, tail, gain = 1 } = {}) {
     return { pcm, truth };
   };
 }
+/** snares every `gap` seconds from `from`, on top of another case; they must
+ *  be reported as snares, and only they. `stray`: how many may read as kicks too */
+function snares(from, gap, make, stray = 0) {
+  return () => {
+    const c = make(), snare = [];
+    for (let t = from; t < SECS - 0.3; t += gap) { snare.push(t); drawSnare(c.pcm, t); }
+    return { ...c, snare, ...(stray && { may: snare, stray }) };
+  };
+}
 const held = (amp, hz = 55, o) => p => note(p, 0, SECS, hz, amp, o);
-const only = (draw, truth = []) => () => { const pcm = silence(); draw(pcm); return { pcm, truth }; };
+const bare = () => ({ pcm: silence(), truth: [] });
+const only = (draw, truth = [], may = []) => () => { const pcm = silence(); draw(pcm); return { pcm, truth, may }; };
 
 const CASES = {
-  // sustained bass alone: at most the one event where it starts
-  'held 41 Hz note': only(p => note(p, 1, 7, 41, 0.4), [1]),
-  'held 55 Hz note': only(p => note(p, 1, 7, 55, 0.4), [1]),
-  'held 110 Hz note': only(p => note(p, 1, 7, 110, 0.4), [1]),
-  'held bass fifth': only(p => { note(p, 1, 7, 55, 0.2); note(p, 1, 7, 82.4, 0.2); }, [1]),
-  'held saw bass': only(p => note(p, 1, 7, 49, 0.35, { harmonics: 8 }), [1]),
-  'detuned bass': only(p => { note(p, 1, 7, 50, 0.3); note(p, 1, 7, 54, 0.1); }, [1]),
-  'plucked bassline': only(p => { for (let n = 1; n < 8; n++) note(p, n, 0.8, [55, 65.4, 49, 73.4][n % 4], 0.3); }, [1, 2, 3, 4, 5, 6, 7]),
+  // sustained bass alone: not a kick. A loud note out of dead silence may count once
+  // where it starts (`may`), nothing after it ever does
+  'held 41 Hz note': only(p => note(p, 1, 7, 41, 0.4)),
+  'held 55 Hz note': only(p => note(p, 1, 7, 55, 0.4)),
+  'held 110 Hz note': only(p => note(p, 1, 7, 110, 0.4), [], [1]),
+  'held bass fifth': only(p => { note(p, 1, 7, 55, 0.2); note(p, 1, 7, 82.4, 0.2); }, [], [1]),
+  'held saw bass': only(p => note(p, 1, 7, 49, 0.35, { harmonics: 8 }), [], [1]),
+  'detuned bass': only(p => { note(p, 1, 7, 50, 0.3); note(p, 1, 7, 54, 0.1); }),
+  'plucked bassline': only(p => { for (let n = 1; n < 8; n++) note(p, n, 0.8, [55, 65.4, 49, 73.4][n % 4], 0.3); }),
+  'bass wobble, as loud as a kick': only(p => {
+    note(p, 1, 7, 45, 0.6, { harmonics: 2 });
+    for (let i = SR; i < p.length; i++) p[i] *= 0.5 - 0.5 * Math.cos(TAU * 4.6 * (i / SR - 1));
+  }),
+  'soft bass notes between kicks': beat(0.9, p => { for (let t = 1.48; t < SECS - 0.5; t += 0.9) note(p, t, 0.3, 55, 0.15, { harmonics: 3 }); }), // (a sharp pluck as big as the kick can still pass)
   // kicks alone
   'four on the floor': beat(0.47),
   'with hats': beat(0.5, p => { for (let t = 0.28; t < SECS; t += 0.5) hat(p, t); }),
@@ -91,9 +107,14 @@ const CASES = {
   'doubles 165 ms, first cut off': pairs(0.165, 0.5, { cut: true }),
   'doubles 180 ms, softer second': pairs(0.18, 0.15, { second: 0.75 }),
   'doubles 165 ms over held bass': pairs(0.165, 0.15, { under: p => note(p, 0, SECS, 55, 0.2) }),
-  'snare over held bass': only(p => { note(p, 0, SECS, 49, 0.3, { harmonics: 4 }); for (let t = 1.2; t < 7.5; t += 0.5) snare(p, t); }),
-  'kick then snare 200 ms later': beat(0.94, p => { for (let t = 1.23; t < SECS - 0.3; t += 0.94) snare(p, t); }, { tail: 0.12 }),
-  'kick, snare and held bass': beat(0.94, p => { note(p, 0, SECS, 49, 0.2); for (let t = 1.28; t < SECS - 0.3; t += 0.94) snare(p, t); }, { tail: 0.12 }),
+  // snares: never a kick (cases without any must report none)
+  // (known weakness: with nothing else playing, one now and then reads as a kick too)
+  'snares alone': snares(1.2, 0.5, bare, 2),
+  'snare over held bass': snares(1.2, 0.5, only(p => note(p, 0, SECS, 49, 0.3, { harmonics: 4 }))),
+  'kick then snare 200 ms later': snares(1.23, 0.94, beat(0.94, null, { tail: 0.12 })),
+  'kick, snare and held bass': snares(1.28, 0.94, beat(0.94, held(0.2, 49), { tail: 0.12 })),
+  'boom clap at 120 bpm': snares(1.53, 1, beat(1)),
+  'hats alone': only(p => { for (let t = 1; t < SECS; t += 0.25) hat(p, t); }),
   // kicks DURING sustained bass
   'kicks over soft bass': beat(0.47, held(0.2)),
   'kicks over medium bass': beat(0.47, held(0.3)),
@@ -106,11 +127,14 @@ const CLOCKS = [
 ];
 
 let failed = 0;
-function check(name, clock, got, truth) {
-  const fires = got.filter(k => k.t > WARM), used = new Set();
+function check(name, clock, got, truth, may = [], stray = may.length) {
+  const late = (k, t) => k.t >= t - 0.012 && k.t < t + LATE + 1 / clock.fps;
+  const fires = got.filter(k => k.t > WARM);
+  for (const t of may) { const i = fires.findIndex(k => late(k, t)); if (i >= 0 && stray-- > 0) fires.splice(i, 1); }
+  const used = new Set();
   let hits = 0;
   for (const t of truth) {
-    const i = fires.findIndex((k, j) => !used.has(j) && k.t >= t - 0.012 && k.t < t + LATE + 1 / clock.fps);
+    const i = fires.findIndex((k, j) => !used.has(j) && late(k, t));
     if (i >= 0) { used.add(i); hits++; }
   }
   const ok = hits === truth.length && used.size === fires.length;
@@ -123,8 +147,12 @@ function check(name, clock, got, truth) {
 
 for (const [name, make] of Object.entries(CASES)) {
   SR = 48000;
-  const { pcm, truth } = make();
-  const ok = CLOCKS.map(c => check(name, c, kicks(pcm, { ...c, sr: SR }), truth)).every(Boolean);
+  const { pcm, truth, may, stray, snare = [] } = make();
+  const ok = CLOCKS.map(c => {
+    const got = drums(pcm, { ...c, sr: SR });
+    const k = check(name, c, got.kicks, truth, may, stray), s = check(`${name} (snares)`, c, got.snares, snare);
+    return k && s;
+  }).every(Boolean);
   if (ok) console.log(`ok   ${name}`);
 }
 for (SR of [44100, 96000]) { // other output devices
@@ -132,6 +160,24 @@ for (SR of [44100, 96000]) { // other output devices
   if (check(`${SR} Hz device`, { fps: 60 }, kicks(pcm, { sr: SR }), truth)) console.log(`ok   ${SR} Hz device`);
 }
 SR = 48000;
+{ // soft kicks between main ones: heard, but marked as soft (below 0.4)
+  const pcm = silence(), soft = t => (t - 1) % 1 > 0.4;
+  for (let t = 1; t < SECS - 0.6; t++) { kick(pcm, t); kick(pcm, t + 0.5, 0.3); }
+  const wrong = kicks(pcm).filter(k => k.t > 2 && (k.s < 0.4) !== soft(k.t)).length;
+  if (wrong) failed++;
+  console.log(`${wrong ? 'FAIL' : 'ok  '} soft kicks between main ones (${wrong} judged wrong)`);
+}
+{ // a quiet section straight after a loud one: its drums are just as clear
+  for (const db of [-8, -12]) { // (scored from a second after the drop)
+    const pcm = silence(), k = [], s = [];
+    for (let t = 0.5; t < SECS - 0.6; t++) { kick(pcm, t); drawSnare(pcm, t + 0.5); if (t > 5) { k.push(t); s.push(t + 0.5); } }
+    for (let i = 4 * SR; i < pcm.length; i++) pcm[i] *= 10 ** (db / 20);
+    const got = drums(pcm), late = a => a.filter(x => x.t > 5.3);
+    const ok = check(`${-db} dB quieter section`, { fps: 60 }, late(got.kicks), k)
+             & check(`${-db} dB quieter section (snares)`, { fps: 60 }, late(got.snares), s);
+    if (ok) console.log(`ok   ${-db} dB quieter section`);
+  }
+}
 { // the synthetic stand-in must stay off for real audio, on for screenshot mode
   const bassFast = t => Math.max(0, Math.sin(t * 4)) * 0.8;
   const real = kicks(silence(), { bassFast }).length, synth = kicks(silence(), { bassFast, synthetic: true }).length;
