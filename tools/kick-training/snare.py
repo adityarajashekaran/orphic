@@ -5,7 +5,7 @@ G=json.load(open(S+'gold.json'));Q=json.load(open(S+'snares.json'));SN={};MS={}
 for n in Q:
     s=[];m=[0.0]+Q[n].get('skip',[])
     for t in Q[n]['snares']:
-        if s and t-s[-1]<.14 or (n=='limit' and t<11) or n in('badguy','songB'):m.append(t)
+        if 'skip' not in Q[n] and (s and t-s[-1]<.14 or (n=='limit' and t<11) or n in('badguy','songB')):m.append(t) # doubtful, unless tapped by hand
         else:s.append(t)
     SN[n]=s;MS[n]=m
 for n,f in (json.load(open(S+'fixes.json')) if os.path.exists(S+'fixes.json') else {}).items():
