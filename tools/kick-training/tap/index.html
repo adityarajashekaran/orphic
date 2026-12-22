@@ -64,6 +64,7 @@ header { display: flex; align-items: center; gap: 16px; }
 .pad b { font-size: 21px; font-weight: 600; letter-spacing: -.01em; }
 .pad i { font-style: normal; font-size: 14px; color: color-mix(in oklab, var(--c) 70%, var(--ink)); align-self: end; }
 .pad kbd { font-size: 30px; font-weight: 700; line-height: 20px; height: 38px; min-width: 38px; padding: 0; color: var(--ink); background: #00000038; }
+.pad s { display: inline-block; width: 14px; height: 14px; margin-right: 10px; background: var(--c); border-radius: 50%; } #tapS s { border-radius: 4px; }
 #tap { --c: var(--snare); } #tapS { --c: var(--kick); }
 #mid { text-align: center; }
 #play { width: 78px; height: 78px; border-radius: 50%; background: var(--ink); color: #14251f; display: grid; place-items: center; margin: auto; transition: transform .15s var(--ease), background .15s; }
@@ -108,8 +109,8 @@ header { display: flex; align-items: center; gap: 16px; }
   </header>
   <canvas id="over" aria-label="Whole clip. Drag to move through it."></canvas>
   <div id="stage">
-    <canvas id="main" aria-label="Timeline with your taps, one lane for snares and one for kicks"></canvas>
-    <span id="l0" style="color:var(--snare)">Snare or clap</span><span id="l1" style="color:var(--kick)">Kick</span><span id="l2" style="color:var(--app)">ORPHIC</span>
+    <canvas id="main" aria-label="Timeline with your snare and kick taps"></canvas>
+    <span id="l2" style="color:var(--app)">ORPHIC</span>
   </div>
   <div id="tune">
     <span id="hint">Pick a tap to fine-tune it: click one, or press <kbd>↑</kbd> <kbd>↓</kbd></span>
@@ -118,9 +119,9 @@ header { display: flex; align-items: center; gap: 16px; }
     <button class="b" id="size" hidden><u style="text-decoration:none"></u><kbd>B</kbd></button><button class="b" id="del" hidden>Delete<kbd>⌫</kbd></button>
   </div>
   <div id="deck">
-    <button class="pad" id="tap"><b>Snare or clap</b><kbd>,</kbd><i></i></button>
+    <button class="pad" id="tap"><b><s></s>Snare or clap</b><kbd>,</kbd><i></i></button>
     <div id="mid"><button id="play" aria-label="Play"><svg viewBox="0 0 24 24" fill="currentColor"><path/></svg></button><div id="time">0:00.00</div></div>
-    <button class="pad" id="tapS"><b>Kick</b><kbd>.</kbd><i></i></button>
+    <button class="pad" id="tapS"><b><s></s>Kick</b><kbd>.</kbd><i></i></button>
   </div>
   <div id="tools">
     <button class="b" data-r="0.5" aria-pressed="false">½×<kbd>1</kbd></button><button class="b" data-r="0.75" aria-pressed="false">¾×<kbd>2</kbd></button><button class="b" data-r="1" aria-pressed="true">1×<kbd>3</kbd></button>
@@ -149,7 +150,7 @@ header { display: flex; align-items: center; gap: 16px; }
     <dt><kbd>L</kbd> <kbd>[</kbd> <kbd>]</kbd></dt><dd>loop what is on screen, set loop start, set loop end</dd>
     <dt><kbd>−</kbd> <kbd>+</kbd></dt><dd>zoom out, zoom in</dd>
     <dt><kbd>⌘Z</kbd> <kbd>⇧⌘Z</kbd></dt><dd>undo, redo</dd>
-    <dt>Mouse</dt><dd>drag a tap to move it, or into the other lane to switch it. With Auto-align on it sticks to drum hits; hold <kbd>⌥</kbd> to stop that. Double-click a lane to add. Swipe sideways to scrub, scroll to zoom.</dd>
+    <dt>Mouse</dt><dd>drag a tap to move it. With Auto-align on it sticks to drum hits; hold <kbd>⌥</kbd> to stop that. Double-click to add a snare, with <kbd>⇧</kbd> a kick. Swipe sideways to scrub, scroll to zoom.</dd>
   </dl>
 </div>
 
@@ -181,7 +182,11 @@ const save = () => {
   const n = song; localStorage['taps_' + n] = JSON.stringify(pack(T()));
   clearTimeout(timers[n]); timers[n] = setTimeout(() => send(n), 200); refresh(); wake();
 };
-addEventListener('pagehide', () => { for (const n in timers) send(n, true); });
+addEventListener('pagehide', () => {
+  for (const n in timers) send(n, true);
+  sessionStorage.place = JSON.stringify({ song, t: now(), view, r: au.playbackRate, on: SWITCHES.filter(on) }); // a reload keeps your place
+});
+const SWITCHES = ['#drums', '#click', '#align', '#app-on'];
 const copy = () => T().map(o => ({ t: o.t, s: o.s }));
 const keep = () => { hist.push(copy()); if (hist.length > 200) hist.shift(); redo = []; };
 const travel = (from, to) => { if (!from.length) return; to.push(copy()); taps[song] = from.pop(); sel = null; save(); };
@@ -307,7 +312,10 @@ $('#library').addEventListener('toggle', e => { if (e.newState === 'open') $('#l
 // ---- drawing
 const fit = c => { const r = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (c.width !== (w * r | 0) || c.height !== (h * r | 0)) { c.width = w * r; c.height = h * r; } const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h); return [g, w, h]; };
 const left = () => now() - view / 2, X = (t, w) => (t - left()) / view * w, at = (x, w) => left() + x / w * view;
-const lanes = h => { const foot = on('#app-on') ? 66 : 28, l = (h - foot) / 2; return { l, foot, laneAt: y => y < l ? 0 : 1 }; };
+const area = h => { const foot = on('#app-on') ? 66 : 28; return { foot, l: h - foot }; };
+// every handle sits on one line; a kick right under a snare drops a little so both can be seen and grabbed
+const rowY = (o, l, w) => l - 34 + (o.s && T().some(q => !q.s && Math.abs(q.t - o.t) / view * w < 15) ? 19 : 0);
+const mark = (g, x, y, s, r) => { g.beginPath(); if (s) g.roundRect(x - r * .9, y - r * .9, r * 1.8, r * 1.8, 3); else g.arc(x, y, r, 0, 7); };
 const shape = (g, wave, w, mid, half, t0, span) => { // filled outline, loudest value under each pixel
   const n = wave.length, v = x => { const a = Math.floor((t0 + x / w * span) / .002), b = Math.max(a + 1, Math.floor((t0 + (x + 1) / w * span) / .002)); let m = 0; for (let i = Math.max(0, a); i < b && i < n; i++) m = Math.max(m, wave[i]); return Math.max(.6, m * half); };
   g.beginPath(); const y = []; for (let x = 0; x <= w; x++) { y.push(v(x)); g.lineTo(x, mid - y[x]); } for (let x = y.length - 1; x >= 0; x--) g.lineTo(x, mid + y[x]); g.fill();
@@ -321,27 +329,26 @@ function draw() {
   const t = now(), P = $('#play'); $('#time').textContent = clock(t);
   if (P.dataset.on !== String(!au.paused)) { P.dataset.on = String(!au.paused); P.ariaLabel = au.paused ? 'Play' : 'Pause'; P.querySelector('path').setAttribute('d', au.paused ? 'M8 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 8 4.5z' : 'M6 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm8 0h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z'); }
   { // timeline
-    const [g, w, h] = fit($('#main')), { l, foot } = lanes(h), app = on('#app-on');
-    $('#l0').style.top = '10px'; $('#l1').style.top = l + 10 + 'px'; $('#l2').style.top = h - 60 + 'px'; $('#l2').hidden = !app;
+    const [g, w, h] = fit($('#main')), { l, foot } = area(h), app = on('#app-on'); $('#l2').style.top = h - 60 + 'px'; $('#l2').hidden = !app;
     if (loop) { g.fillStyle = '#ffffff0b'; g.fillRect(X(loop.a, w), 0, (loop.b - loop.a) / view * w, h); }
-    g.fillStyle = '#ffffff10'; g.fillRect(0, l, w, 1); g.fillRect(0, 2 * l, w, 1);
-    if (waves) for (const s of [0, 1]) { const f = g.createLinearGradient(0, 0, w, 0); f.addColorStop(0, LANE[s] + '10'); f.addColorStop(.5, LANE[s] + '80'); f.addColorStop(1, LANE[s] + '10'); g.fillStyle = f; shape(g, waves[s], w, l * (s + .5), l * .4, left(), view); }
+    g.fillStyle = '#ffffff10'; g.fillRect(0, l, w, 1);
+    if (waves) { g.globalCompositeOperation = 'screen'; for (const s of [1, 0]) { const f = g.createLinearGradient(0, 0, w, 0), a = s ? 'a0' : '78'; f.addColorStop(0, LANE[s] + '18'); f.addColorStop(.5, LANE[s] + a); f.addColorStop(1, LANE[s] + '18'); g.fillStyle = f; shape(g, waves[s], w, (l - 44) / 2 + 8, (l - 44) / 2 - 8, left(), view); } g.globalCompositeOperation = 'source-over'; }
     const step = [.1, .25, .5, 1, 2, 5].find(s => s / view * w > 62) || 5; g.font = "500 12px 'Avenir Next', system-ui"; g.fillStyle = SOFT; g.textAlign = 'center';
     for (let s = Math.max(0, Math.ceil(left() / step)); s * step <= Math.min(dur, left() + view); s++) { const v = s * step; g.fillText(`${v / 60 | 0}:${(v % 60).toFixed(step < 1 ? 2 : 0).padStart(step < 1 ? 5 : 2, '0')}`, X(v, w), h - 9); }
     if (app) for (const [o, s] of marks.orphic) { const x = X(o, w); if (x < -5 || x > w + 5) continue; const near = t >= o && t - o < .25 && !au.paused; g.fillStyle = near ? INK : APP; const z = 7 + 19 * s; g.beginPath(); g.roundRect(x - 2, h - 30 - z, 4, z, 2); g.fill(); }
     for (const o of T()) {
       const k = calm.matches || !o.born ? 1 : clamp((p - o.born) / 180, 0, 1), e = 1 - (1 - k) ** 3, x = X(o.from === undefined || k === 1 ? o.t : o.from + (o.t - o.from) * e, w); if (x < -16 || x > w + 16) continue;
-      const y = o.s * l, cy = y + l - 20, c = LANE[o.s], me = o === sel; g.fillStyle = me ? INK : c;
-      g.fillRect(x - (me ? 1.25 : .75), y + 8, me ? 2.5 : 1.5, l - 28); g.beginPath(); g.arc(x, cy, me ? 9 : 7, 0, 7); g.fill();
-      if (me) { g.strokeStyle = INK + '66'; g.lineWidth = 1.5; g.beginPath(); g.arc(x, cy, 14, 0, 7); g.stroke(); }
+      const cy = rowY(o, l, w), c = LANE[o.s], me = o === sel; g.fillStyle = me ? INK : c;
+      g.fillRect(x - (me ? 1.5 : 1), 8, me ? 3 : 2, cy - 8); mark(g, x, cy, o.s, me ? 10 : 8); g.fill();
+      if (me) { g.strokeStyle = INK + '66'; g.lineWidth = 1.5; mark(g, x, cy, o.s, 15); g.stroke(); }
       const a = Math.min(!au.paused && t >= o.t ? t - o.t : 9, o.glow ? (p - o.glow) / 1000 : 9); if (a < .4 && !calm.matches) { g.strokeStyle = c; g.globalAlpha = 1 - a / .4; g.lineWidth = 2; g.beginPath(); g.arc(x, cy, 8 + 46 * a, 0, 7); g.stroke(); g.globalAlpha = 1; }
     }
     g.fillStyle = INK; g.fillRect(w / 2 - .75, 0, 1.5, h - foot + (app ? 38 : 0));
   }
   { // whole clip
     const [g, w, h] = fit($('#over')), x = v => v / dur * w; if (loop) { g.fillStyle = '#ffffff16'; g.fillRect(x(loop.a), 0, x(loop.b - loop.a), h); }
-    if (waves) { g.fillStyle = '#4c6b60'; shape(g, waves[0], w, h * .27, h * .2, 0, dur); shape(g, waves[1], w, h * .73, h * .2, 0, dur); }
-    for (const o of T()) { g.fillStyle = LANE[o.s]; g.beginPath(); g.roundRect(x(o.t) - 1, o.s * h / 2 + 3, 2, h / 2 - 6, 1); g.fill(); }
+    if (waves) { g.fillStyle = '#35524899'; shape(g, waves[1], w, h / 2, h * .42, 0, dur); g.fillStyle = '#5b7d71'; shape(g, waves[0], w, h / 2, h * .42, 0, dur); }
+    for (const o of T()) { g.fillStyle = LANE[o.s]; g.beginPath(); g.roundRect(x(o.t) - 1, 4, 2, h - 8, 1); g.fill(); }
     g.fillStyle = '#ffffff12'; g.strokeStyle = '#ffffff55'; g.lineWidth = 1; const a = Math.max(.5, x(left())), b = Math.min(w - .5, x(left() + view)); g.beginPath(); g.roundRect(a, .5, Math.max(4, b - a), h - 1, 7); g.fill(); g.stroke();
     g.fillStyle = INK; g.fillRect(x(t) - .75, 0, 1.5, h);
   }
@@ -352,20 +359,20 @@ function draw() {
 
 // ---- mouse and trackpad
 const m = $('#main'); let drag = null;
-const under = e => { const w = m.clientWidth, s = lanes(m.clientHeight).laneAt(e.offsetY); let b = null, bd = 13; for (const o of T()) { const d = Math.abs(X(o.t, w) - e.offsetX); if (o.s === s && d < bd) { bd = d; b = o; } } return b; };
+const under = e => { const w = m.clientWidth, l = area(m.clientHeight).l; let b = null, bd = 13; for (const o of T()) { const d = Math.abs(X(o.t, w) - e.offsetX), n = d + Math.min(4, Math.abs(rowY(o, l, w) - e.offsetY) * .2); if (d < 13 && n < bd + 4) { bd = n - 4; b = o; } } return b; };
 m.onpointerdown = e => {
   const o = under(e), w = m.clientWidth; m.setPointerCapture(e.pointerId); sel = o;
-  if (o) { au.pause(); keep(); drag = { o, off: o.t - at(e.offsetX, w), x: e.offsetX, y: e.offsetY }; } else drag = { x: e.offsetX, t: now(), was: !au.paused }; refresh(); wake();
+  if (o) { au.pause(); keep(); drag = { o, off: o.t - at(e.offsetX, w), x: e.offsetX }; } else drag = { x: e.offsetX, t: now(), was: !au.paused }; refresh(); wake();
 };
 m.onpointermove = e => {
   const w = m.clientWidth; if (!drag) { m.style.cursor = under(e) ? 'grab' : 'default'; return; }
-  if (!drag.go && Math.hypot(e.offsetX - drag.x, drag.o ? e.offsetY - drag.y : 0) < 4) return; drag.go = true; m.style.cursor = 'grabbing';
+  if (!drag.go && Math.abs(e.offsetX - drag.x) < 4) return; drag.go = true; m.style.cursor = 'grabbing';
   if (!drag.o) { au.pause(); const t = drag.t - (e.offsetX - drag.x) / w * view; seek(t); return hear(t); }
   let t = clamp(at(e.offsetX, w) + drag.off, 0, dur); if (on('#align') && !e.altKey) t = nearHit(t, 7 / w * view) ?? t;
-  drag.o.t = +t.toFixed(3); drag.o.born = undefined; drag.o.s = lanes(m.clientHeight).laneAt(e.offsetY); hear(t, .12, 90); refresh(); wake();
+  drag.o.t = +t.toFixed(3); drag.o.born = undefined; hear(t, .12, 90); refresh(); wake();
 };
 m.onpointerup = m.onpointercancel = () => { if (!drag) return; const d = drag; drag = null; m.style.cursor = 'default'; if (d.o) { if (d.go) { T().sort(by); save(); } else { hist.pop(); hear(d.o.t, .15, 0); } } else if (d.go && d.was) play(); wake(); };
-m.ondblclick = e => { if (!under(e)) tap(lanes(m.clientHeight).laneAt(e.offsetY), at(e.offsetX, m.clientWidth)); };
+m.ondblclick = e => { if (!under(e)) tap(e.shiftKey ? 1 : 0, at(e.offsetX, m.clientWidth)); };
 m.addEventListener('wheel', e => { e.preventDefault(); if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { au.pause(); const t = now() + e.deltaX / m.clientWidth * view; seek(t); hear(t); } else zoom(Math.exp(e.deltaY * .002)); }, { passive: false });
 const ov = $('#over'); let od = false; const os = e => { const t = e.offsetX / ov.clientWidth * dur; seek(t); if (au.paused) hear(t); };
 ov.onpointerdown = e => { od = true; ov.setPointerCapture(e.pointerId); os(e); }; ov.onpointermove = e => od && os(e); ov.onpointerup = ov.onpointercancel = () => { od = false; };
@@ -408,7 +415,9 @@ addEventListener('blur', scrubOff); addEventListener('resize', wake); new Resize
 fetch('/songs').then(r => r.json()).then(d => {
   songs = d.songs; done = d.taps.done || {};
   for (const n of Object.keys(songs)) { let b = d.taps[n], s = d.taps.small?.[n]; if (!b && !s && localStorage['taps_' + n]) { const l = JSON.parse(localStorage['taps_' + n]); b = l.big || l; s = l.small; } taps[n] = unpack(b, s); }
-  open(Object.keys(songs).find(n => !done[n]) || Object.keys(songs)[0]); draw();
+  const was = JSON.parse(sessionStorage.place || 'null'), back = was && songs[was.song] ? was : null;
+  if (back) { view = back.view; speeds.find(b => +b.dataset.r === back.r)?.click(); for (const q of SWITCHES) $(q).ariaPressed = String(back.on.includes(q)); }
+  open(back ? back.song : Object.keys(songs).find(n => !done[n]) || Object.keys(songs)[0]).then(() => back && seek(back.t)); draw();
 }).catch(() => say('Could not reach the page server'));
 </script>
 </html>
