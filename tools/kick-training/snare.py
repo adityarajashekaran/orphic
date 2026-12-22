@@ -3,7 +3,7 @@ import net;from net import *
 torch.set_num_threads(1)
 G=json.load(open(S+'gold.json'));Q=json.load(open(S+'snares.json'));SN={};MS={}
 for n in Q:
-    s=[];m=[0.0]
+    s=[];m=[0.0]+Q[n].get('skip',[])
     for t in Q[n]['snares']:
         if s and t-s[-1]<.14 or (n=='limit' and t<11) or n in('badguy','songB'):m.append(t)
         else:s.append(t)
