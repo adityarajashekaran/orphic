@@ -41,6 +41,8 @@
   uniform float uP1[8], uP2[8];
   uniform vec4 uRings[4];   // x, y, radius, alpha
   uniform float uRBand[4], uRSeed[4];
+  uniform vec4 uGhost[3];   // outgoing kicks: x, y, radius, alpha
+  uniform float uGP1[3], uGP2[3];
 
   // compressed warm→cool ramp, ember → rose → orchid → ice, deliberately
   // skipping green. Bass owns saturation, treble owns lightness.
@@ -136,6 +138,23 @@
           col += vec3(0.85, 0.95, 1.0) * star * uSpk[i] * tw * 1.4;
         }
       }
+    }
+
+    // outgoing kicks: when a new kick takes orb 0 over mid-boom, the old
+    // body leaves as this fading shell — same lobes, same place, so it peels
+    // away from the orb rather than popping. Band-coloured, never white:
+    // white-hot belongs to the kick that is landing now.
+    for (int k = 0; k < 3; k++) {
+      vec4 gh = uGhost[k];
+      if (gh.w < 0.01) continue;
+      vec2 q = p - gh.xy - cam * 0.4;
+      float ang = atan(q.y, q.x);
+      float r = gh.z * (1.0 + 0.055 * sin(ang * 2.0 + uGP1[k])
+                            + 0.040 * sin(ang * 3.0 - uGP2[k]));
+      float d = length(q) - r;
+      float rim = exp(-abs(d) / (gh.z * 0.05 + 0.0035));
+      float body = smoothstep(aa, -aa, d);
+      col += CPAL[0] * (rim * 0.95 + body * 0.16) * gh.w;
     }
 
     // shockwave rings from bass onsets — they inherit a lobed outline so
@@ -306,6 +325,10 @@
       const ph1 = new Float32Array(N), ph2 = new Float32Array(N);
       for (let i = 0; i < N; i++) { ph1[i] = i * 2.39996; ph2[i] = i * 1.71; }
       const rings = []; // {x, y, band, age, seed}
+      const ghosts = []; // outgoing kicks: {r, age, p1, p2}
+      const GHOST_LIFE = 0.32, RING_ON = 0.38; // s; RING_ON ≈ one bounce of orb 0
+      let sinceKick = 9;
+      const ghostV = new Float32Array(12), ghostP1 = new Float32Array(3), ghostP2 = new Float32Array(3);
 
       // uniform staging
       const uEnvA = new Float32Array(N), uPunA = new Float32Array(N);
@@ -338,6 +361,25 @@
       /** Turn this frame's accents (from the shared analysis) into physical
        *  events: spring impulses, shockwave rings, treble sparks. */
       function applyEvents(dt) {
+        // HANDOVER: a kick landing while the last one still booms is a NEW
+        // kick, not more of the old. The old body peels off as a fading ghost
+        // and the orb restarts small, so the second hit has room to punch
+        // instead of being lost in (or cancelled by) the first one's bounce.
+        sinceKick += dt;
+        if (kickNow) {
+          if (sinceKick < RING_ON) {
+            // (nothing worth peeling off once the old boom has shrunk back)
+            if (rad[0] > baseR[0] * 1.2) {
+              if (ghosts.length === 3) ghosts.shift();
+              ghosts.push({ r: rad[0], age: 0, p1: ph1[0], p2: ph2[0] });
+            }
+            rr[0] = Math.min(rr[0], baseR[0] * 0.90);
+            rv[0] = 0;
+          }
+          // a hit always pushes out: never let a shrinking bounce cancel it
+          rv[0] = Math.max(0, rv[0]); rv[1] = Math.max(0, rv[1]);
+          sinceKick = 0;
+        }
         for (let b = 0; b < N; b++) {
           if (accentNow[b]) {
             // the hit STRIKES the orb: velocity impulse -> visible bounce
@@ -442,6 +484,18 @@
           g.age += dt;
           if (g.age > 0.75) rings.splice(k, 1);
         }
+        for (let k = ghosts.length - 1; k >= 0; k--) {
+          ghosts[k].age += dt;
+          if (ghosts[k].age > GHOST_LIFE) ghosts.splice(k, 1);
+        }
+        ghostV.fill(0);
+        for (let k = 0; k < ghosts.length; k++) {
+          const g = ghosts[k], a = g.age / GHOST_LIFE;
+          ghostV[k * 4] = px[0]; ghostV[k * 4 + 1] = py[0];
+          ghostV[k * 4 + 2] = g.r * (1 + 0.42 * a * (2 - a)); // eases outward, clear of the new body
+          ghostV[k * 4 + 3] = (1 - a) * (1 - a);
+          ghostP1[k] = g.p1; ghostP2[k] = g.p2;
+        }
         ringV.fill(0); ringB.fill(0); ringS.fill(0);
         for (let k = 0; k < rings.length; k++) {
           const g = rings[k], a = g.age;
@@ -474,6 +528,7 @@
             .fv('uEnv', uEnvA).fv('uPun', uPunA).fv('uHum', uHumA)
             .fv('uFiz', uFizA).fv('uSpk', uSpkA)
             .fv('uP1', ph1).fv('uP2', ph2)
+            .f4v('uGhost', ghostV).fv('uGP1', ghostP1).fv('uGP2', ghostP2)
             .f4v('uRings', ringV).fv('uRBand', ringB).fv('uRSeed', ringS);
           glc.draw(pScene, sceneT);
           bloom.render(sceneT.tex, sceneT.w, sceneT.h, 0.5);
