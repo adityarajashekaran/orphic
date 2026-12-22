@@ -2,13 +2,15 @@
 
 Everything needed to teach `js/kick-model.js` more songs. ORPHIC itself never uses this folder.
 
-The ground truth is a running record in git:
+The ground truth is a running record that stays on your computer. Git ignores it, so back it up yourself:
 
 - `../kick-taps.json`: beats tapped by hand. Big = snare or clap, small = kick. A song counts once it is marked finished.
 - `gold.json` and `snares.json`: kick and snare times used for training. Finished taps win. Other songs use times read from the separated drums.
-- `songs.json`: the songs. The short name is the file name everywhere else.
+- `songs.json`: the songs, as `{ "name": "Title" }`. The short name is the file name everywhere else.
+- `jobs.txt`: which songs' drums are mixed over which backing.
+- `fixes.json`: optional corrections to the automatic labels of a song you haven't tapped.
 
-Song audio, separated tracks and trained checkpoints are ignored by git. Keep your own copy of the audio in `previews/`.
+Song audio, separated tracks and trained checkpoints are ignored too. Keep your own copy of the audio in `previews/`.
 
 ## Set up once
 
@@ -24,7 +26,7 @@ Demucs downloads its model (84 MB) the first time it runs.
 
 ## Add a song
 
-1. Put a clip of about 30 seconds in `previews/<name>.m4a` and add `<name>` to `songs.json`. A clip with a loud and a quiet section teaches the most.
+1. Put a clip of about 30 seconds in `previews/<name>.m4a` and add `<name>` to `songs.json` (create the file for your first song). A clip with a loud and a quiet section teaches the most.
 2. Separate the drums: `./prepare.sh`
 3. Tap it: `node tap/server.cjs`, then open http://localhost:4173. Tap the whole clip, then press **Mark finished**. Press `?` on the page for every key.
 4. Update the labels and training mixes: `node gold.cjs && node audit.cjs && node jobs.cjs`

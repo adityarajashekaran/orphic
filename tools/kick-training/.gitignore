@@ -1,3 +1,10 @@
+# taps, labels and song lists stay local
+/gold.json
+/snares.json
+/songs.json
+/jobs.txt
+/fixes.json
+/local-backup
 # song audio and everything made from it stays local
 previews
 demucs

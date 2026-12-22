@@ -1,7 +1,7 @@
 // Adds training mixes for songs that have none yet: the song itself, its drums alone, its bass
 // alone, and its drums over other songs' backing (and theirs over its). Existing lines stay.
 const fs = require('fs'), F = __dirname + '/jobs.txt', names = Object.keys(require('./songs.json'));
-const lines = fs.readFileSync(F, 'utf8').trim().split('\n'), known = names.filter(n => lines.includes(`${n},${n},0`));
+const lines = fs.existsSync(F) ? fs.readFileSync(F, 'utf8').trim().split('\n') : [], known = names.filter(n => lines.includes(`${n},${n},0`));
 const G = require('./gold.json'), Q = require('./snares.json'), drumless = n => !G[n].T.length && !Q[n].snares.length;
 let seed = 7 + lines.length;
 const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, db = () => (rnd() * 9 - 3).toFixed(1);
