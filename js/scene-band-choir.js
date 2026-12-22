@@ -230,10 +230,8 @@
       const hitBuf = Array.from({ length: N }, () => []);
       const refr = new Float32Array(N);
       let duck = 0, warm = 0, kickNow = 0, kickStrength = 0;
-      const SAME_BEAT = 0.075; // s: a kick and snare this close are one beat
-      let kickAge = 1, snareAge = 1, nudge = 0;
-      const KICK_YIELD = 0.5, BACKBEAT_T = 8; // s: how long a song counts as having snares
-      let backbeat = 0; // 0..1: does this song have snares right now
+      let nudge = 0;
+      const beat = M.makeBeat();
       // SECTIONS: a chorus stays bigger than its verse. Everything scales
       // together, hits included, so a punch keeps its proportions in both.
       const SIZE_THIN = 0.86, SIZE_FULL = 1.06; // (any fuller and orb 0 runs off the frame)
@@ -244,23 +242,12 @@
        *  this scene: kick→two low orbs, per-register accent ownership, punch
        *  envelopes, sidechain duck, and the dim-idle contrast display. */
       function interpret(dt, f) {
-        // the big orb follows the BEAT people tap: main kicks AND snares. A
-        // kick and snare struck together report a few ms apart, so the second
-        // one is the same beat. Soft in-between kicks (< 0.4) only nudge it.
-        const kick = ba.lowTransient >= 0.4 ? ba.lowTransient : 0, snare = ba.snareTransient || 0;
-        kickAge += dt; snareAge += dt;
-        // Tapping along, people put the BIG hit on the snare and a small one on
-        // the kick. So while a song has snares, kicks step back; in a kick-only
-        // track nothing outranks them and they keep their full punch.
-        backbeat *= Math.exp(-dt / BACKBEAT_T);
-        if (snare) backbeat += (1 - backbeat) * 0.35;
-        const beat = Math.max(snareAge > SAME_BEAT ? kick * (1 - KICK_YIELD * backbeat) : 0,
-                              kickAge > SAME_BEAT || kickStrength < snare ? snare : 0);
-        if (kick) kickAge = 0;
-        if (snare) snareAge = 0;
-        nudge = !beat && snareAge > SAME_BEAT ? ba.lowTransient : 0;
-        kickNow = beat > 0 ? 1 : 0;
-        if (beat) kickStrength = beat; // (kept until the next hit)
+        // the big orb follows the BEAT people tap: main kicks AND snares.
+        // Soft in-between kicks only nudge it.
+        beat.update(dt, ba);
+        nudge = beat.nudge;
+        kickNow = beat.hit > 0 ? 1 : 0;
+        if (kickNow) kickStrength = beat.hit; // (kept until the next hit)
         accentNow.fill(0); accStrength.fill(0);
         // low pair, one-way coupling: a kick (orb 0) is a broadband low thump
         // that spans sub into bass-body, so it drags orb 1 up with it — and

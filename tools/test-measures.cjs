@@ -160,5 +160,42 @@ if (mine()) {
   test('white: bass and treble move alike', swing(lo) > 0.1 && swing(hi) / swing(lo) > 0.6 && swing(hi) / swing(lo) < 1.7, `bass ${swing(lo).toFixed(2)}, treble ${swing(hi).toFixed(2)}`);
 }
 
+// ---- the drawing helpers in scene-utils.js ----
+if (mine()) {
+  const w = { ORPHIC: {} };
+  new Function('window', require('fs').readFileSync(require('path').join(__dirname, '../js/scene-utils.js'), 'utf8'))(w);
+  const M = w.ORPHIC, still = () => ({ lowTransient: 0, snareTransient: 0, attack: 0, drop: 0, energy: new Float32Array(8).fill(0.5), onset: new Float32Array(8), noteOnset: new Float32Array(12) });
+  /** plays [[time, 'k' kick | 's' snare | 'q' soft kick], ...], returns the beats */
+  const beats = (list, fps) => {
+    const beat = M.makeBeat(), got = [], left = list.slice();
+    for (let i = 0; i < 12 * fps; i++) {
+      const b = still();
+      while (left.length && left[0][0] <= i / fps) { const k = left.shift()[1]; if (k === 's') b.snareTransient = 0.9; else b.lowTransient = k === 'k' ? 0.9 : 0.25; }
+      beat.update(1 / fps, b);
+      if (beat.hit || beat.nudge) got.push([beat.hit, beat.nudge]);
+    }
+    return got;
+  };
+  const every = (n, kind) => Array.from({ length: n }, (_, i) => [0.5 + i * 0.5, kind(i)]);
+  for (const fps of [60, 120]) {
+    const four = beats(every(20, () => 'k'), fps), rock = beats(every(20, i => (i % 2 ? 's' : 'k')), fps).slice(-2);
+    const both = beats([[1, 'k'], [1.03, 's'], [2, 's'], [2.03, 'k'], [3, 'q']], fps);
+    test(`beat: snares outrank kicks, kick-only stays full, together is one (${fps} fps)`,
+      four.length === 20 && four.every(h => h[0] > 0.85) && rock[1][0] > 0.85 && rock[0][0] < 0.6
+      && both.length === 3 && both[2][0] === 0 && both[2][1] > 0.2, `${show([four[19][0], rock[0][0], rock[1][0]])}, ${both.length} of 3`);
+  }
+  const at = fps => {
+    const hits = M.makeHits({ band: 0.1 }), b = still();
+    b.onset[2] = 0.6; b.onset[5] = 0.9; b.energy[7] = 0.01; b.onset[7] = 1; b.noteOnset[4] = 1;
+    hits.update(1 / fps, b);
+    const owner = hits.owner;
+    for (let i = 0; i < fps / 10; i++) hits.update(1 / fps, still());
+    return [owner, hits.band[5], hits.band[7], hits.note[4]];
+  };
+  const [a, c] = [at(60), at(120)];
+  test('hits: fade alike at any frame rate, the loudest band owns, crumbs ignored',
+    a[0] === 5 && a[2] === 0 && Math.abs(a[1] - 0.9 / Math.E) < 0.01 && a.every((v, i) => Math.abs(v - c[i]) < 0.01), show(a));
+}
+
 console.log(failed ? `${failed} FAILED` : 'all passed');
 process.exit(failed ? 1 : 0);

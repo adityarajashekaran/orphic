@@ -61,6 +61,124 @@
   }
   `;
 
+  // ---- the band engine (js/band-analysis.js), made easy to draw with ----
+
+  /** THE BEAT people tap along to, from the engine's kicks and snares.
+   *  Tapping along, people put the BIG hit on the snare and a small one on the
+   *  kick. So while a song has snares, kicks step back; in a kick-only track
+   *  nothing outranks them and they keep their full punch. A kick and a snare
+   *  struck together report a few ms apart, and are one beat.
+   *    const beat = M.makeBeat();     // once, in create()
+   *    beat.update(dt, audio.bands);  // every frame
+   *    beat.hit      0..1, this frame only: how hard the beat just landed
+   *    beat.nudge    0..1, this frame only: a soft in-between kick
+   *    beat.backbeat 0..1: does this song have snares right now */
+  M.makeBeat = function () {
+    const SAME_BEAT = 0.075, KICK_YIELD = 0.5; // s
+    const BACKBEAT_T = 8; // s: how long a song counts as having snares
+    let kickAge = 1, snareAge = 1, last = 0;
+    return {
+      hit: 0, nudge: 0, backbeat: 0,
+      update(dt, bands) {
+        const kick = bands.lowTransient >= 0.4 ? bands.lowTransient : 0, snare = bands.snareTransient;
+        kickAge += dt; snareAge += dt;
+        this.backbeat *= Math.exp(-dt / BACKBEAT_T);
+        if (snare) this.backbeat += (1 - this.backbeat) * 0.35;
+        this.hit = Math.max(snareAge > SAME_BEAT ? kick * (1 - KICK_YIELD * this.backbeat) : 0,
+                            kickAge > SAME_BEAT || last < snare ? snare : 0);
+        if (kick) kickAge = 0;
+        if (snare) snareAge = 0;
+        this.nudge = !this.hit && snareAge > SAME_BEAT ? bands.lowTransient : 0;
+        if (this.hit) last = this.hit;
+      },
+    };
+  };
+
+  /** HITS THAT LINGER. The engine reports a hit for exactly one frame; this
+   *  turns each kind into a value that jumps up and fades, ready to draw.
+   *    const hits = M.makeHits({ kick: 0.2 });  // fade times in s, all optional
+   *    hits.update(dt, audio.bands);
+   *  kick, snare, attack, drop  0..1        beat, nudge  0..1, see makeBeat()
+   *  band[8]   per band, ignoring crumbs too quiet to hear
+   *  note[12]  per pitch class
+   *  owner     the band this frame's hit belongs to, or -1: for one-off events */
+  M.makeHits = function (fade) {
+    const T = Object.assign({ kick: 0.14, snare: 0.14, beat: 0.14, nudge: 0.10, attack: 0.09,
+                              drop: 1.2, band: 0.12, note: 0.30 }, fade);
+    const LOUD_ENOUGH = [0.12, 0.12, 0.11, 0.11, 0.09, 0.08, 0.07, 0.055]; // of bands.energy
+    const beat = M.makeBeat();
+    return {
+      kick: 0, snare: 0, beat: 0, nudge: 0, attack: 0, drop: 0, owner: -1,
+      band: new Float32Array(8), note: new Float32Array(12), now: beat,
+      update(dt, bands) {
+        const f = (was, hit, t) => Math.max(was * Math.exp(-dt / t), hit);
+        beat.update(dt, bands);
+        this.beat = f(this.beat, beat.hit, T.beat);
+        this.nudge = f(this.nudge, beat.nudge, T.nudge);
+        this.kick = f(this.kick, bands.lowTransient, T.kick);
+        this.snare = f(this.snare, bands.snareTransient, T.snare);
+        this.attack = f(this.attack, bands.attack, T.attack);
+        this.drop = f(this.drop, bands.drop, T.drop);
+        this.owner = -1;
+        let best = 0;
+        for (let b = 0; b < 8; b++) {
+          const hit = bands.energy[b] > LOUD_ENOUGH[b] ? bands.onset[b] : 0;
+          if (hit > best) { best = hit; this.owner = b; }
+          this.band[b] = f(this.band[b], hit, T.band);
+        }
+        for (let n = 0; n < 12; n++) this.note[n] = f(this.note[n], bands.noteOnset[n], T.note);
+      },
+    };
+  };
+
+  /** Upload the engine's measurements (call after prog.use(); pairs with
+   *  GLSL_BANDS). `hits` from makeHits() is optional. Give a free texture
+   *  `unit` to use white(x). */
+  M.bandUniforms = function (prog, audio, hits, unit) {
+    const b = audio.bands;
+    prog.fv('bEnv', b.env).fv('bSlow', b.envSlow).fv('bFlow', b.flow).fv('bTonal', b.tonal)
+        .fv('bPan', b.pan).fv('bWidth', b.width).fv('bChroma', b.chroma)
+        .f('bLow', b.low).f('bMid', b.mid).f('bHigh', b.high)
+        .f('bLevel', b.level).f('bBright', b.bright).f('bFlowAll', b.flowAll)
+        .f('bLift', b.lift).f('bTrend', b.trend).f('bQuiet', b.quiet).f('bWake', b.wake)
+        .f('bBeatPhase', b.beatPhase).f('bBeatConf', b.beatConf);
+    if (hits) {
+      prog.f('hKick', hits.kick).f('hSnare', hits.snare).f('hBeat', hits.beat)
+          .f('hNudge', hits.nudge).f('hAttack', hits.attack).f('hDrop', hits.drop)
+          .fv('hBand', hits.band).fv('hNote', hits.note);
+    }
+    if (unit !== undefined && audio.tex) prog.tex('bWhiteTex', audio.tex.white, unit);
+    return prog;
+  };
+
+  /** GLSL: everything bandUniforms() uploads. b… = how things are, h… = hits.
+   *  bandOf(x)  which band a spot x 0..1 on the log-frequency axis belongs to
+   *             (the axis of specLog(), white() and the spectrogram)
+   *  bandAt(x)  env, blended smoothly across that axis
+   *  white(x)   the evened-out spectrum: 0.5 = that frequency's own average
+   *  Its history is the alpha channel of uSpectrogram (GLSL_SPECTRUM). */
+  M.GLSL_BANDS = `
+  uniform float bEnv[8], bSlow[8], bFlow[8], bTonal[8], bPan[8], bWidth[8], bChroma[12];
+  uniform float bLow, bMid, bHigh, bLevel, bBright, bFlowAll;
+  uniform float bLift, bTrend, bQuiet, bWake, bBeatPhase, bBeatConf;
+  uniform float hKick, hSnare, hBeat, hNudge, hAttack, hDrop, hBand[8], hNote[12];
+  uniform sampler2D bWhiteTex;
+  const float BAND_EDGE[9] = float[9](${[30, 90, 180, 350, 700, 1400, 3000, 6000, 12000]
+    .map((hz) => (Math.log(hz / 30) / Math.log(16000 / 30)).toFixed(4)).join(', ')});
+  int bandOf(float x) {
+    int b = 0;
+    for (int i = 1; i < 8; i++) if (x >= BAND_EDGE[i]) b = i;
+    return b;
+  }
+  float bandAt(float x) {
+    int b = bandOf(x);
+    float at = (x - BAND_EDGE[b]) / (BAND_EDGE[b + 1] - BAND_EDGE[b]) - 0.5; // from its middle
+    int to = clamp(b + (at < 0.0 ? -1 : 1), 0, 7);
+    return mix(bEnv[b], bEnv[to], clamp(abs(at), 0.0, 0.5));
+  }
+  float white(float x) { return texture(bWhiteTex, vec2(clamp(x, 0.0, 1.0), 0.5)).r; }
+  `;
+
   /** GLSL: soft round ember/star field — drifting, twinkling motes. Lifted
    *  from the old voice scene; reused as a living backdrop. Needs GLSL_LIB
    *  (hash22) + GLSL_AUDIO (uTime). Call embers(uv, aspect, scale, drift,

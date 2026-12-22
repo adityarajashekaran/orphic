@@ -5,7 +5,9 @@
  *   uSpectrum    2048×1 R8   — raw byte FFT, x = linear frequency 0..nyquist
  *   uWaveform    2048×1 R8   — time-domain wave, 0.5 = silence
  *   uSpectrogram 512×256     — r: log-frequency magnitude (newest row at top),
- *                              g: linear-frequency magnitude, b: peak-decay
+ *                              g: linear-frequency magnitude, b: peak-decay,
+ *                              a: bands.white, every column against its own average
+ *   white        512×1 R8    — bands.white, x = log frequency 30 Hz..16 kHz
  * Shared GLSL accessors live in scene-utils.js (M.GLSL_SPECTRUM).
  */
 (function () {
@@ -17,7 +19,7 @@
   const SG_W = 512, SG_H = 256; // spectrogram history (~4.3 s at 60 fps)
 
   const SCROLL_FRAG = M.FRAG_HEADER + `
-  uniform sampler2D uPrev, uSpec;
+  uniform sampler2D uPrev, uSpec, uWhite;
   uniform float uTexel;        // 1 / history rows
   uniform float uBinLo, uBinHi; // normalized spectrum coords of 30 Hz / 16 kHz
   void main() {
@@ -28,7 +30,7 @@
       float mLin = texture(uSpec, vec2(mix(uBinLo, uBinHi, vUV.x), 0.5)).r;
       float prevPeak = texture(uPrev, vec2(vUV.x, 1.0 - uTexel * 0.5)).b;
       float peak = max(mLog, prevPeak * 0.96); // slow-falling peak envelope
-      fragColor = vec4(mLog, mLin, peak, 1.0);
+      fragColor = vec4(mLog, mLin, peak, texture(uWhite, vec2(vUV.x, 0.5)).r);
     } else {
       fragColor = texture(uPrev, vUV + vec2(0.0, uTexel)); // scroll down
     }
@@ -42,6 +44,7 @@
 
       this.spectrum = this._tex1d(SPEC_W);
       this.waveform = this._tex1d(WAVE_W);
+      this.white = this._tex1d(SG_W);
       this._waveBytes = new Uint8Array(WAVE_W);
 
       this.sg = glc.pingpong(SG_W, SG_H);
@@ -71,14 +74,17 @@
       return (e.binHz ? e.binHz * e.freqData.length : 22050) || 22050;
     }
 
-    /** Call once per frame after features.update(). */
-    update() {
+    /** Call once per frame, after features.update() and bands.update(). */
+    update(bands) {
       const gl = this._gl;
       const eng = this.engine;
 
       gl.bindTexture(gl.TEXTURE_2D, this.spectrum);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, Math.min(SPEC_W, eng.freqData.length), 1,
                        gl.RED, gl.UNSIGNED_BYTE, eng.freqData);
+
+      gl.bindTexture(gl.TEXTURE_2D, this.white);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SG_W, 1, gl.RED, gl.UNSIGNED_BYTE, bands.white);
 
       const wave = eng.timeData, wb = this._waveBytes;
       const step = Math.max(1, Math.floor(wave.length / WAVE_W));
@@ -93,7 +99,8 @@
         .f('uTexel', 1 / SG_H)
         .f('uBinLo', this.binLo).f('uBinHi', this.binHi)
         .tex('uPrev', this.sg.read.tex, 0)
-        .tex('uSpec', this.spectrum, 1);
+        .tex('uSpec', this.spectrum, 1)
+        .tex('uWhite', this.white, 2);
       this.glc.draw(this._scroll, this.sg.write);
       this.sg.swap();
     }
@@ -104,6 +111,7 @@
       const gl = this._gl;
       gl.deleteTexture(this.spectrum);
       gl.deleteTexture(this.waveform);
+      gl.deleteTexture(this.white);
       this.sg.dispose();
     }
   }

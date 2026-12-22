@@ -241,8 +241,8 @@
           for (let i = 0; i < fd.length; i++) fd[i] = 0;
           for (let i = 0; i < td.length; i++) td[i] = 0;
         }
-        audioTex.update();
         bandAnalysis.update(dt, { engine, f: features, synthetic: true });
+        audioTex.update(bandAnalysis);
         if (scene.update) scene.update(dt, audio, st);
         scene.render(null, audio, st);
       }
@@ -319,8 +319,8 @@
         const dt = 1 / 60, t = frames / 60;
         features.update(dt);      // → engine.sample() → injector (real FFT)
         classifier.update(dt);
-        audioTex.update();
         bandAnalysis.update(dt, { engine, f: features });
+        audioTex.update(bandAnalysis);
         if (scene.update) scene.update(dt, audio, t);
         scene.render(null, audio, t);
         frames++;
@@ -351,8 +351,8 @@
     if (location.hash === '#test') {
       try {
         glc.resize(640, 360);
-        audioTex.update();
         bandAnalysis.update(1 / 60, { engine, f: features });
+        audioTex.update(bandAnalysis);
         const audio = { f: features, c: classifier, engine, tex: audioTex, bands: bandAnalysis, mode: 'music' };
         for (const def of M.scenes) {
           try {
@@ -894,7 +894,11 @@
       } else {
         silenceGain = 0; // sound is back: hand straight back to the live signal
       }
-      audioTex.update();
+      bandAnalysis.update(dt, { engine, f: features });
+      audioTex.update(bandAnalysis);
+      // the tempo shown, and the beat that scene changes wait for: the idle groove
+      // keeps its own time, real music is timed from the hits the engine hears
+      const tempo = idle || grooving ? features : bandAnalysis;
       // on the landing screen the idle groove breathes through the cursor too
       if (cursor) cursor.frame(dt, features, classifier.mode);
 
@@ -920,8 +924,8 @@
           ui.modeBadge.textContent = hudMode;
           ui.modeBadge.className = 'badge mode-' + hudMode;
         }
-        const bpm = features.bpm > 0 && features.beatConf > 0.2
-          ? Math.round(features.bpm) + ' bpm' : '·';
+        const bpm = tempo.bpm > 0 && tempo.beatConf > (tempo === features ? 0.2 : 0.35)
+          ? Math.round(tempo.bpm) + ' bpm' : '·';
         if (bpm !== hudBpm) {
           hudBpm = bpm;
           ui.bpmText.textContent = bpm;
@@ -933,7 +937,7 @@
           hudCycle = cyc;
           ui.cycleBar.style.transform = 'scaleX(' + cyc + ')';
         }
-        const beatNow = features.beat > 0.9;
+        const beatNow = tempo.beat > 0.9;
         if (beatNow && !hudBeatHeld) {
           ui.beatDot.classList.remove('pulse');
           void ui.beatDot.offsetWidth; // restart the pulse animation
@@ -946,7 +950,7 @@
       if (autoCycle && M.scenes.length > 1 && engine.active) {
         cycleTimer += dt;
         const due = cycleTimer > CYCLE_SECONDS;
-        if (due && (features.beat > 0.9 || cycleTimer > CYCLE_SECONDS + 4)) {
+        if (due && (tempo.beat > 0.9 || cycleTimer > CYCLE_SECONDS + 4)) {
           setScene(nextSceneForMode(classifier.mode));
         }
       }
@@ -970,7 +974,6 @@
 
       // grooving scenes read as their landing-screen selves, so present them
       // the same 'music' mode the idle attract loop uses
-      bandAnalysis.update(dt, { engine, f: features });
       const audio = { f: features, c: classifier, engine, tex: audioTex, bands: bandAnalysis, mode: (idle || grooving) ? 'music' : classifier.mode };
       if (!active && M.scenes.length) setScene(idle && idleScenes.length ? idleScenes[0] : 0);
       if (active) {
