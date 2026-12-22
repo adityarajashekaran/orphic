@@ -1,0 +1,62 @@
+# Kick and snare training
+
+Everything needed to teach `js/kick-model.js` more songs. ORPHIC itself never uses this folder.
+
+The ground truth is a running record in git:
+
+- `../kick-taps.json`: beats tapped by hand. Big = snare or clap, small = kick. A song counts once it is marked finished.
+- `gold.json` and `snares.json`: kick and snare times used for training. Finished taps win. Other songs use times read from the separated drums.
+- `songs.json`: the songs. The short name is the file name everywhere else.
+
+Song audio, separated tracks and trained checkpoints are ignored by git. Keep your own copy of the audio in `previews/`.
+
+## Set up once
+
+Needs `ffmpeg`, Node and Python 3.14.
+
+```bash
+cd tools/kick-training
+python3.14 -m venv demucs/venv
+demucs/venv/bin/pip install demucs==4.1.0 torch==2.16.0 numpy==2.5.5
+```
+
+Demucs downloads its model (84 MB) the first time it runs.
+
+## Add a song
+
+1. Put a clip of about 30 seconds in `previews/<name>.m4a` and add `<name>` to `songs.json`. A clip with a loud and a quiet section teaches the most.
+2. Separate the drums: `./prepare.sh`
+3. Tap it: `node tap/server.cjs`, then open http://localhost:4173. Tap the whole clip, then press **Mark finished**. Press `?` on the page for every key.
+4. Update the labels and training mixes: `node gold.cjs && node audit.cjs && node jobs.cjs`
+5. Train: `./train.sh`. This writes `new-kick-model.js` and leaves ORPHIC alone.
+
+Without step 3 the song still works, with labels from the separated drums. Check those by ear: they can be wrong.
+
+## Before replacing the model
+
+```bash
+node mkdirm.cjs new A C 3
+node sumlive.cjs new
+node quiet.cjs new
+```
+
+- `sumlive.cjs`: share caught, and false hits, at normal volume, with volume and tone changed, and after a louder section.
+- `quiet.cjs`: false hits where there are no drums, plus the test suite.
+- `beat.cjs`: what band choir's big orb does on every song, with the model ORPHIC uses now.
+
+Compare with the current model, not only with the labels. Good scores on songs it trained on prove little, so also run `HOLDS="none <name>" ./train.sh` and `node uh.cjs <name>`, which score a song the model never heard.
+
+If it is better, copy `new-kick-model.js` over `js/kick-model.js`, then run `npm run test:audio` from the project root. Listen to whole songs too: 30-second clips hide changes between sections.
+
+## Files
+
+| File | Does |
+|---|---|
+| `lab.cjs`, `snl.cjs`, `dsp.cjs` | find drum attacks in the separated drums |
+| `gold.cjs`, `audit.cjs`, `taps.cjs` | turn attacks and taps into labels |
+| `jobs.cjs`, `jobs.txt` | which songs' drums are mixed over which backing |
+| `mash.cjs`, `mashv.cjs`, `synth.cjs`, `synsn.cjs` | make the training clips |
+| `inst-engine.js` | an older detector, changed to log what it hears. Training reads its band levels |
+| `net.py`, `final2.py`, `kkrob.py` | train the kick networks |
+| `snare.py`, `snfold.py` | train the snare networks |
+| `install.py` | writes the networks as JavaScript |

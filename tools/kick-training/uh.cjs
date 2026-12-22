@@ -1,0 +1,3 @@
+// main hits with models that never heard the song: old kick model + 30 s memory vs new + short memory
+const cp=require('child_process'),fs=require('fs');const n=process.argv[2],out=[];for(const[l,k,h]of[['final','A',3]]){const id='uh_'+n+'_'+l+h;cp.execFileSync('node',['mkdirm.cjs',id,k,'C',h,n]);
+const f=`btm_${id}.cjs`;fs.writeFileSync(f,fs.readFileSync('beat.cjs','utf8').replace("require(R+'/tools/band-harness.cjs')",`require('${__dirname}/wm_${id}/tools/band-harness.cjs')`).replace('for(const n in G){',`for(const n of ['${n}']){`));out.push(l+h+' '+cp.execFileSync('node',[f]).toString().replace(/\s+/g,' ').replace(/strong.*?delay/,'delay').split('missed')[0])}console.log(out.join(' | '));

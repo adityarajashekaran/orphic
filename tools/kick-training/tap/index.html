@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Tap the drums</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #10211d; --well: #0a1714; --raise: #1a302a; --edge: #2a453d;
+  --ink: #f3eedf; --soft: #9db3a9;
+  --snare: #ffd96b; --kick: #ff7f5e; --app: #8fdcd2;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body {
+  background: radial-gradient(120% 70% at 50% 0, #18322b, var(--bg) 70%) fixed;
+  color: var(--ink);
+  font: 500 15px/1.4 'Avenir Next', Avenir, 'Segoe UI', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: none; user-select: none;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+kbd {
+  font: inherit; font-size: 12px; line-height: 18px; min-width: 20px; padding: 0 6px; text-align: center;
+  display: inline-block; border-radius: 5px; color: var(--soft); background: #ffffff12;
+}
+#app { min-height: 100%; max-width: 1500px; margin: auto; padding: 22px 28px 24px; display: flex; flex-direction: column; gap: 14px; }
+
+header { display: flex; align-items: center; gap: 16px; }
+#title { display: flex; align-items: baseline; gap: 10px; min-width: 0; text-align: left; border-radius: 8px; }
+#title b { font-size: clamp(21px, 2.6vw, 30px); font-weight: 600; line-height: 1.2; letter-spacing: -.015em; text-wrap: balance; }
+#title svg { flex: none; width: 13px; opacity: .6; transition: transform .2s var(--ease); }
+#title:hover svg { opacity: 1; transform: translateY(2px); }
+#msg { margin-left: auto; color: var(--soft); font-size: 14px; text-align: right; }
+#done { flex: none; padding: 9px 18px; border-radius: 99px; background: var(--ink); color: #14251f; font-weight: 600; transition: background .2s, color .2s; }
+#done:hover { background: #fff; }
+#done[aria-pressed=true] { background: var(--raise); color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
+
+#over { display: block; width: 100%; height: 48px; cursor: pointer; touch-action: none; }
+#stage { position: relative; flex: 1 1 300px; min-height: 270px; background: var(--well); border-radius: 18px; overflow: hidden; }
+#main { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#stage span { position: absolute; left: 10px; padding: 2px 9px; border-radius: 8px; background: color-mix(in srgb, var(--well) 88%, transparent); font-size: 13px; font-weight: 600; pointer-events: none; }
+
+#tune { min-height: 38px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; color: var(--soft); }
+#tune b { color: var(--ink); font-weight: 600; margin-right: 8px; min-width: 128px; }
+.b { padding: 7px 12px; border-radius: 10px; color: var(--ink); display: inline-flex; gap: 8px; align-items: center; white-space: nowrap; transition: background .15s; }
+.b:hover { background: var(--raise); }
+.b[aria-pressed=true] { background: var(--ink); color: #14251f; }
+.b[aria-pressed=true] kbd { color: #3c5148; background: #0000001a; }
+[hidden] { display: none !important; }
+
+#deck { display: grid; grid-template-columns: 1fr auto 1fr; gap: 24px; align-items: center; }
+.pad {
+  --hit: 0; position: relative; height: 122px; padding: 16px 22px; border-radius: 22px; text-align: left;
+  display: grid; grid-template: 1fr auto / 1fr auto; align-items: start; overflow: hidden; touch-action: manipulation;
+  background: color-mix(in oklab, var(--c) calc(13% + 60% * var(--hit)), var(--bg));
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--c) 45%, transparent);
+  transition: transform .12s var(--ease);
+}
+.pad:hover { box-shadow: inset 0 0 0 1.5px var(--c); }
+.pad.down { transform: scale(.975); }
+.pad b { font-size: 21px; font-weight: 600; letter-spacing: -.01em; }
+.pad i { font-style: normal; font-size: 14px; color: color-mix(in oklab, var(--c) 70%, var(--ink)); align-self: end; }
+.pad kbd { font-size: 30px; font-weight: 700; line-height: 20px; height: 38px; min-width: 38px; padding: 0; color: var(--ink); background: #00000038; }
+#tap { --c: var(--snare); } #tapS { --c: var(--kick); }
+#mid { text-align: center; }
+#play { width: 78px; height: 78px; border-radius: 50%; background: var(--ink); color: #14251f; display: grid; place-items: center; margin: auto; transition: transform .15s var(--ease), background .15s; }
+#play:hover { background: #fff; transform: scale(1.04); } #play:active { transform: scale(.96); }
+#play svg { width: 28px; }
+#time { margin-top: 8px; font-size: 17px; font-weight: 600; width: 92px; }
+
+#tools { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 6px; }
+#tools .gap { width: 18px; }
+
+[popover] {
+  margin: 0; inset: auto; border: 0; color: var(--ink); background: #1b332c; border-radius: 18px; padding: 10px;
+  box-shadow: 0 24px 70px #000a, 0 0 0 1px var(--edge); overflow: auto; max-height: min(74vh, 640px);
+}
+#library { top: 74px; left: max(20px, calc(50vw - 730px)); width: min(430px, calc(100vw - 40px)); }
+#library p { padding: 6px 12px 10px; color: var(--soft); font-size: 14px; }
+#library button { width: 100%; padding: 9px 12px; border-radius: 10px; display: flex; gap: 12px; text-align: left; align-items: baseline; }
+#library button:hover, #library button:focus-visible { background: #ffffff10; outline-offset: -2px; }
+#library button[aria-current=true] { background: #ffffff1a; }
+#library em { font-style: normal; margin-left: auto; color: var(--soft); font-size: 14px; white-space: nowrap; }
+#library .ok { color: var(--app); }
+#more { right: 24px; bottom: 74px; width: min(440px, calc(100vw - 40px)); padding: 18px 20px; }
+#more dl { display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; align-items: baseline; font-size: 14px; }
+#more dt { white-space: nowrap; } #more dd { color: var(--soft); }
+#more div { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -10px 12px; }
+
+@media (max-width: 720px) {
+  #app { padding: 16px; }
+  header { flex-wrap: wrap; } #title { width: 100%; } #msg { margin: 0 auto 0 0; text-align: left; }
+  #deck { gap: 12px; } .pad { height: 104px; padding: 13px 15px; } #play { width: 62px; height: 62px; }
+  .pad b { font-size: 17px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div id="app">
+  <header>
+    <button id="title" popovertarget="library" aria-label="Choose a song"><b></b><svg viewBox="0 0 14 9"><path d="M1 1l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <span id="msg" role="status"></span>
+    <button id="next" class="b" hidden></button>
+    <button id="done" aria-pressed="false">Mark finished</button>
+  </header>
+  <canvas id="over" aria-label="Whole clip. Drag to move through it."></canvas>
+  <div id="stage">
+    <canvas id="main" aria-label="Timeline with your taps, one lane for snares and one for kicks"></canvas>
+    <span id="l0" style="color:var(--snare)">Snare or clap</span><span id="l1" style="color:var(--kick)">Kick</span><span id="l2" style="color:var(--app)">ORPHIC</span>
+  </div>
+  <div id="tune">
+    <span id="hint">Pick a tap to fine-tune it: click one, or press <kbd>↑</kbd> <kbd>↓</kbd></span>
+    <span id="picked" hidden><b></b></span>
+    <button class="b" id="back" hidden><kbd>⌥←</kbd>Earlier</button><button class="b" id="fwd" hidden>Later<kbd>⌥→</kbd></button>
+    <button class="b" id="size" hidden><u style="text-decoration:none"></u><kbd>B</kbd></button><button class="b" id="del" hidden>Delete<kbd>⌫</kbd></button>
+  </div>
+  <div id="deck">
+    <button class="pad" id="tap"><b>Snare or clap</b><kbd>,</kbd><i></i></button>
+    <div id="mid"><button id="play" aria-label="Play"><svg viewBox="0 0 24 24" fill="currentColor"><path/></svg></button><div id="time">0:00.00</div></div>
+    <button class="pad" id="tapS"><b>Kick</b><kbd>.</kbd><i></i></button>
+  </div>
+  <div id="tools">
+    <button class="b" data-r="0.5" aria-pressed="false">½×<kbd>1</kbd></button><button class="b" data-r="0.75" aria-pressed="false">¾×<kbd>2</kbd></button><button class="b" data-r="1" aria-pressed="true">1×<kbd>3</kbd></button>
+    <span class="gap"></span>
+    <button class="b" id="drums" aria-pressed="false">Drums only<kbd>D</kbd></button>
+    <button class="b" id="loop" aria-pressed="false" title="Repeat the stretch on screen">Loop<kbd>L</kbd></button>
+    <button class="b" id="click" aria-pressed="false" title="Play a tick on each of your taps">Tick my taps<kbd>C</kbd></button>
+    <button class="b" id="align" aria-pressed="false" title="Pull each new tap onto the nearest drum hit">Auto-align<kbd>A</kbd></button>
+    <span class="gap"></span>
+    <button class="b" id="undo">Undo<kbd>⌘Z</kbd></button>
+    <button class="b" id="help" popovertarget="more">All keys<kbd>?</kbd></button>
+  </div>
+</div>
+
+<div id="library" popover><p></p></div>
+<div id="more" popover>
+  <div><button class="b" id="snap">Align all taps</button><button class="b" id="app-on" aria-pressed="true">Show ORPHIC<kbd>O</kbd></button><button class="b" id="clear">Clear all taps</button></div>
+  <dl>
+    <dt><kbd>Space</kbd></dt><dd>play or pause</dd>
+    <dt><kbd>⇧</kbd> <kbd>Space</kbd></dt><dd>play again from where you last started</dd>
+    <dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>tap a snare, tap a kick</dd>
+    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>scrub and listen. Hold to glide, add <kbd>⇧</kbd> for fast</dd>
+    <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>pick the previous or next tap</dd>
+    <dt><kbd>⌥←</kbd> <kbd>⌥→</kbd></dt><dd>move the picked tap 5 ms. Add <kbd>⇧</kbd> for 25 ms</dd>
+    <dt><kbd>B</kbd> <kbd>⌫</kbd></dt><dd>switch snare and kick, delete</dd>
+    <dt><kbd>L</kbd> <kbd>[</kbd> <kbd>]</kbd></dt><dd>loop what is on screen, set loop start, set loop end</dd>
+    <dt><kbd>−</kbd> <kbd>+</kbd></dt><dd>zoom out, zoom in</dd>
+    <dt><kbd>⌘Z</kbd> <kbd>⇧⌘Z</kbd></dt><dd>undo, redo</dd>
+    <dt>Mouse</dt><dd>drag a tap to move it, or into the other lane to switch it. With Auto-align on it sticks to drum hits; hold <kbd>⌥</kbd> to stop that. Double-click a lane to add. Swipe sideways to scrub, scroll to zoom.</dd>
+  </dl>
+</div>
+
+<script>
+const $ = q => document.querySelector(q), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const css = getComputedStyle(document.documentElement), C = n => css.getPropertyValue('--' + n).trim();
+const INK = C('ink'), SOFT = C('soft'), LANE = [C('snare'), C('kick')], APP = C('app'), NAME = ['Snare', 'Kick'];
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const on = q => $(q).ariaPressed === 'true', flip = q => { $(q).ariaPressed = String(!on(q)); };
+
+// ---- state. A tap is {t: seconds, s: 0 snare | 1 kick}
+let songs = {}, song, taps = {}, done = {}, marks = { orphic: [], hits: [] };
+let dur = 30, view = 6, sel = null, hist = [], redo = [], loop = null, playFrom = 0;
+const by = (a, b) => a.t - b.t, T = () => taps[song] || (taps[song] = []);
+const pack = l => ({ big: l.filter(o => !o.s).map(o => o.t), small: l.filter(o => o.s).map(o => o.t) });
+const unpack = (b, s) => [...(b || []).map(t => ({ t, s: 0 })), ...(s || []).map(t => ({ t, s: 1 }))].sort(by);
+const clock = t => `${t / 60 | 0}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+let awake = 0; const wake = () => { awake = performance.now() + 900; };
+const say = m => { $('#msg').textContent = m; };
+
+// ---- saving: one timer per song, so switching songs can't drop a save
+const timers = {};
+const send = (n, keepalive) => {
+  clearTimeout(timers[n]); delete timers[n];
+  return fetch('/save?song=' + n, { method: 'POST', keepalive, headers: { 'content-type': 'application/json' }, body: JSON.stringify(pack(taps[n])) })
+    .then(r => say(r.ok ? 'Saved' : 'Could not save')).catch(() => say('Could not save: the page server has stopped'));
+};
+const save = () => {
+  const n = song; localStorage['taps_' + n] = JSON.stringify(pack(T()));
+  clearTimeout(timers[n]); timers[n] = setTimeout(() => send(n), 200); refresh(); wake();
+};
+addEventListener('pagehide', () => { for (const n in timers) send(n, true); });
+const copy = () => T().map(o => ({ t: o.t, s: o.s }));
+const keep = () => { hist.push(copy()); if (hist.length > 200) hist.shift(); redo = []; };
+const travel = (from, to) => { if (!from.length) return; to.push(copy()); taps[song] = from.pop(); sel = null; save(); };
+
+// ---- sound
+const au = new Audio(); au.preservesPitch = true;
+let ac, bufs = {}, urls = {}, waves = null, loadNo = 0, grainAt = 0, scrub = null, base = 0, baseAt = 0;
+const audio = () => { ac = ac || new AudioContext(); ac.resume(); return ac; };
+// a short faded slice from t, so scrubbing and moving taps can be heard
+const hear = (t, len = .09, gap = 45) => {
+  const p = performance.now(), b = bufs[on('#drums') ? 'drums' : 'mix'];
+  if (!b || p - grainAt < gap) return; grainAt = p;
+  const a = audio(), s = a.createBufferSource(), g = a.createGain(), n = a.currentTime; s.buffer = b;
+  g.gain.setValueAtTime(0, n); g.gain.linearRampToValueAtTime(.8, n + .004);
+  g.gain.setValueAtTime(.8, n + len - .02); g.gain.linearRampToValueAtTime(0, n + len);
+  s.connect(g).connect(a.destination); s.start(n, clamp(t, 0, dur - .05), len);
+};
+const tick = s => {
+  if (!ac) return; const o = ac.createOscillator(), g = ac.createGain(), n = ac.currentTime; o.frequency.value = s ? 850 : 1700;
+  g.gain.setValueAtTime(.22, n); g.gain.exponentialRampToValueAtTime(.001, n + .04); o.connect(g).connect(ac.destination); o.start(); o.stop(n + .05);
+};
+// currentTime moves in coarse steps, so fill in between them
+const now = () => {
+  if (scrub) return scrub.t; const c = au.currentTime; if (au.paused) return c;
+  const p = performance.now(); if (c !== base) { base = c; baseAt = p; }
+  return Math.min(dur, base + Math.min(.1, (p - baseAt) / 1000) * au.playbackRate);
+};
+const seek = t => { au.currentTime = clamp(t, 0, dur - .01); wake(); };
+const play = () => au.play().catch(() => say('Could not play this clip'));
+const toggle = again => {
+  if (scrub) scrub.was = false; scrubOff(); audio();
+  if (!au.paused && !again) return au.pause();
+  if (again) seek(playFrom);
+  if (au.currentTime >= dur - .05) seek(0);
+  if (loop && (au.currentTime >= loop.b || au.currentTime < loop.a)) seek(loop.a);
+  playFrom = au.currentTime; play();
+};
+const useTrack = () => {
+  const t = au.currentTime, was = !au.paused, r = au.playbackRate; au.src = urls[on('#drums') ? 'drums' : 'mix'];
+  au.onloadedmetadata = () => { dur = au.duration; au.currentTime = t; au.playbackRate = r; if (was) play(); wake(); };
+};
+// loudness every 2 ms in the part of the drum track where each kind of hit lives
+const band = async (b, lo, hi) => {
+  const x = new OfflineAudioContext(1, b.length, b.sampleRate), s = x.createBufferSource(); s.buffer = b; let node = s;
+  for (const [type, f] of [['highpass', lo], ['lowpass', hi]]) { const q = x.createBiquadFilter(); q.type = type; q.frequency.value = f; node.connect(q); node = q; }
+  node.connect(x.destination); s.start(); const d = (await x.startRendering()).getChannelData(0), st = b.sampleRate * .002, n = d.length / st | 0, w = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let m = 0; for (let j = i * st | 0; j < (i + 1) * st; j++) m = Math.max(m, Math.abs(d[j])); w[i] = m; }
+  const top = [...w].sort((a, b) => a - b)[n * .995 | 0] || 1; return w.map(v => Math.min(1, v / top) ** .8);
+};
+async function open(n) {
+  const id = ++loadNo; scrubOff(); au.pause(); song = n; sel = null; hist = []; redo = []; loop = null; playFrom = 0; bufs = {}; waves = null; marks = { orphic: [], hits: [] };
+  Object.values(urls).forEach(u => URL.revokeObjectURL(u)); urls = {}; $('#next').hidden = true; refresh(); say('Loading…'); wake();
+  fetch('/marks?song=' + n).then(r => r.json()).then(m => { if (id === loadNo) { marks = m; wake(); } }).catch(() => {});
+  try {
+    const got = await Promise.all(['mix', 'drums'].map(async p => {
+      const bl = await (await fetch(`/audio?song=${n}&part=${p}`)).blob();
+      return [p, bl, await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await bl.arrayBuffer())];
+    }));
+    if (id !== loadNo) return;
+    for (const [p, bl, b] of got) { bufs[p] = b; urls[p] = URL.createObjectURL(bl); }
+    au.removeAttribute('src'); useTrack(); au.currentTime = 0;
+    const w = await Promise.all([band(bufs.drums, 1000, 6000), band(bufs.drums, 30, 160)]); if (id !== loadNo) return; waves = w;
+    say(done[n] ? '' : T().length ? 'Saved' : 'Ready'); wake();
+  } catch { if (id === loadNo) say('Could not load this song'); }
+}
+
+// ---- editing
+const nearHit = (t, reach) => { let b = null, d = reach; for (const h of marks.hits) if (Math.abs(h - t) < d) { d = Math.abs(h - t); b = h; } return b; };
+const tap = (s, t = now(), quiet) => {
+  const pad = s ? '#tapS' : '#tap'; $(pad).classList.add('down'); setTimeout(() => $(pad).classList.remove('down'), 110);
+  t = clamp(t, 0, dur); const at = on('#align') ? nearHit(t, .09) ?? t : t;
+  const twin = T().find(o => o.s === s && Math.abs(o.t - at) < (on('#align') ? .045 : .02)); // tapping over a loop doesn't pile up copies
+  if (twin) { twin.glow = performance.now(); return wake(); }
+  keep(); T().push({ t: +at.toFixed(3), s, from: t, born: performance.now() }); T().sort(by); sel = null; if (au.paused && !quiet) hear(at, .15, 0); save();
+};
+const needPick = () => sel || (say('Pick a tap first'), null);
+const swap = () => { if (needPick()) { keep(); sel.s ^= 1; save(); } };
+const remove = () => { if (needPick()) { keep(); T().splice(T().indexOf(sel), 1); sel = null; save(); } };
+const pick = d => {
+  const l = T(); if (!l.length) return say('No taps yet'); scrubOff(); au.pause(); const t = now(); let i = sel && Math.abs(sel.t - t) < .003 ? l.indexOf(sel) + d : d > 0 ? l.findIndex(o => o.t > t + .002) : l.findLastIndex(o => o.t < t - .002);
+  if (i < 0 || i >= l.length) return; sel = l[i]; seek(sel.t); hear(sel.t, .15, 0); refresh();
+};
+const move = (d, again) => { if (!needPick()) return; if (!again) keep(); au.pause(); sel.t = +clamp(sel.t + d, 0, dur).toFixed(3); T().sort(by); seek(sel.t); hear(sel.t, .15, 90); save(); };
+const alignAll = () => {
+  keep(); const seen = new Set();
+  taps[song] = T().map(o => ({ t: nearHit(o.t, .12) ?? o.t, s: o.s })).sort(by).filter(o => { const k = o.s + ':' + o.t; return !seen.has(k) && seen.add(k); }); sel = null; save();
+};
+const setLoop = l => { loop = l && l.b - l.a > .2 ? l : null; $('#loop').ariaPressed = String(!!loop); wake(); };
+const zoom = k => { view = clamp(view * k, 1, 30); wake(); };
+
+// held arrow keys glide; one press steps
+const scrubOn = (dir, fast) => {
+  if (!scrub) { scrub = { t: now(), was: !au.paused }; au.pause(); }
+  if (scrub.dir !== dir) { scrub.dir = dir; scrub.t = clamp(scrub.t + dir * (fast ? .5 : .02), 0, dur - .01); scrub.since = scrub.last = performance.now(); hear(scrub.t, .12, 0); }
+  scrub.fast = fast; wake();
+};
+function scrubOff() { if (!scrub) return; const { t, was } = scrub; scrub = null; seek(t); base = t; baseAt = performance.now(); if (was) play(); }
+const glide = () => {
+  if (!scrub) return; const p = performance.now(), dt = Math.min(.05, (p - scrub.last) / 1000); scrub.last = p; wake(); if (p - scrub.since < 220) return;
+  scrub.t = clamp(scrub.t + scrub.dir * dt * (scrub.fast ? 5 : 1), 0, dur - .01); hear(scrub.t);
+};
+
+// ---- everything outside the canvases
+function refresh() {
+  const p = pack(T()), many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  $('#title b').textContent = songs[song] || ''; $('#tap i').textContent = many(p.big.length, 'tap'); $('#tapS i').textContent = many(p.small.length, 'tap');
+  $('#done').ariaPressed = String(!!done[song]); $('#done').textContent = done[song] ? 'Finished ✓' : 'Mark finished';
+  $('#loop').ariaPressed = String(!!loop); $('#hint').hidden = !!sel; for (const q of ['#picked', '#back', '#fwd', '#size', '#del']) $(q).hidden = !sel;
+  if (sel) { $('#picked b').textContent = `${NAME[sel.s]} at ${clock(sel.t)}`; $('#size u').textContent = `Make it a ${NAME[1 - sel.s].toLowerCase()}`; }
+}
+const library = () => {
+  const box = $('#library'), names = Object.keys(songs); box.querySelectorAll('button').forEach(b => b.remove());
+  box.querySelector('p').textContent = `${names.filter(n => done[n]).length} of ${names.length} songs finished`;
+  for (const n of names) {
+    const b = document.createElement('button'), e = document.createElement('em'), c = (taps[n] || []).length; b.append(songs[n], e); b.ariaCurrent = String(n === song);
+    e.textContent = done[n] ? '✓ Finished' : c ? `${c} tap${c === 1 ? '' : 's'}` : ''; if (done[n]) e.className = 'ok';
+    b.onclick = () => { box.hidePopover(); if (n !== song) open(n); }; box.append(b);
+  }
+};
+$('#library').addEventListener('beforetoggle', e => { if (e.newState === 'open') library(); });
+$('#library').addEventListener('toggle', e => { if (e.newState === 'open') $('#library [aria-current=true]')?.focus(); });
+
+// ---- drawing
+const fit = c => { const r = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (c.width !== (w * r | 0) || c.height !== (h * r | 0)) { c.width = w * r; c.height = h * r; } const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h); return [g, w, h]; };
+const left = () => now() - view / 2, X = (t, w) => (t - left()) / view * w, at = (x, w) => left() + x / w * view;
+const lanes = h => { const foot = on('#app-on') ? 66 : 28, l = (h - foot) / 2; return { l, foot, laneAt: y => y < l ? 0 : 1 }; };
+const shape = (g, wave, w, mid, half, t0, span) => { // filled outline, loudest value under each pixel
+  const n = wave.length, v = x => { const a = Math.floor((t0 + x / w * span) / .002), b = Math.max(a + 1, Math.floor((t0 + (x + 1) / w * span) / .002)); let m = 0; for (let i = Math.max(0, a); i < b && i < n; i++) m = Math.max(m, wave[i]); return Math.max(.6, m * half); };
+  g.beginPath(); const y = []; for (let x = 0; x <= w; x++) { y.push(v(x)); g.lineTo(x, mid - y[x]); } for (let x = y.length - 1; x >= 0; x--) g.lineTo(x, mid + y[x]); g.fill();
+};
+const amp = (list, t) => { let a = 9, z = 1; for (const [o, s] of list) { if (o > t) break; a = t - o; z = s; } return a < .6 ? z * Math.exp(-a / .12) : 0; };
+let last = 0;
+function draw() {
+  requestAnimationFrame(draw); glide();
+  if (loop && !au.paused && !scrub && now() >= loop.b) { seek(loop.a); last = loop.a; }
+  const p = performance.now(); if (au.paused && !scrub && !drag && p > awake) return;
+  const t = now(), P = $('#play'); $('#time').textContent = clock(t);
+  if (P.dataset.on !== String(!au.paused)) { P.dataset.on = String(!au.paused); P.ariaLabel = au.paused ? 'Play' : 'Pause'; P.querySelector('path').setAttribute('d', au.paused ? 'M8 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 8 4.5z' : 'M6 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm8 0h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z'); }
+  { // timeline
+    const [g, w, h] = fit($('#main')), { l, foot } = lanes(h), app = on('#app-on');
+    $('#l0').style.top = '10px'; $('#l1').style.top = l + 10 + 'px'; $('#l2').style.top = h - 60 + 'px'; $('#l2').hidden = !app;
+    if (loop) { g.fillStyle = '#ffffff0b'; g.fillRect(X(loop.a, w), 0, (loop.b - loop.a) / view * w, h); }
+    g.fillStyle = '#ffffff10'; g.fillRect(0, l, w, 1); g.fillRect(0, 2 * l, w, 1);
+    if (waves) for (const s of [0, 1]) { const f = g.createLinearGradient(0, 0, w, 0); f.addColorStop(0, LANE[s] + '10'); f.addColorStop(.5, LANE[s] + '80'); f.addColorStop(1, LANE[s] + '10'); g.fillStyle = f; shape(g, waves[s], w, l * (s + .5), l * .4, left(), view); }
+    const step = [.1, .25, .5, 1, 2, 5].find(s => s / view * w > 62) || 5; g.font = "500 12px 'Avenir Next', system-ui"; g.fillStyle = SOFT; g.textAlign = 'center';
+    for (let s = Math.max(0, Math.ceil(left() / step)); s * step <= Math.min(dur, left() + view); s++) { const v = s * step; g.fillText(`${v / 60 | 0}:${(v % 60).toFixed(step < 1 ? 2 : 0).padStart(step < 1 ? 5 : 2, '0')}`, X(v, w), h - 9); }
+    if (app) for (const [o, s] of marks.orphic) { const x = X(o, w); if (x < -5 || x > w + 5) continue; const near = t >= o && t - o < .25 && !au.paused; g.fillStyle = near ? INK : APP; const z = 7 + 19 * s; g.beginPath(); g.roundRect(x - 2, h - 30 - z, 4, z, 2); g.fill(); }
+    for (const o of T()) {
+      const k = calm.matches || !o.born ? 1 : clamp((p - o.born) / 180, 0, 1), e = 1 - (1 - k) ** 3, x = X(o.from === undefined || k === 1 ? o.t : o.from + (o.t - o.from) * e, w); if (x < -16 || x > w + 16) continue;
+      const y = o.s * l, cy = y + l - 20, c = LANE[o.s], me = o === sel; g.fillStyle = me ? INK : c;
+      g.fillRect(x - (me ? 1.25 : .75), y + 8, me ? 2.5 : 1.5, l - 28); g.beginPath(); g.arc(x, cy, me ? 9 : 7, 0, 7); g.fill();
+      if (me) { g.strokeStyle = INK + '66'; g.lineWidth = 1.5; g.beginPath(); g.arc(x, cy, 14, 0, 7); g.stroke(); }
+      const a = Math.min(!au.paused && t >= o.t ? t - o.t : 9, o.glow ? (p - o.glow) / 1000 : 9); if (a < .4 && !calm.matches) { g.strokeStyle = c; g.globalAlpha = 1 - a / .4; g.lineWidth = 2; g.beginPath(); g.arc(x, cy, 8 + 46 * a, 0, 7); g.stroke(); g.globalAlpha = 1; }
+    }
+    g.fillStyle = INK; g.fillRect(w / 2 - .75, 0, 1.5, h - foot + (app ? 38 : 0));
+  }
+  { // whole clip
+    const [g, w, h] = fit($('#over')), x = v => v / dur * w; if (loop) { g.fillStyle = '#ffffff16'; g.fillRect(x(loop.a), 0, x(loop.b - loop.a), h); }
+    if (waves) { g.fillStyle = '#4c6b60'; shape(g, waves[0], w, h * .27, h * .2, 0, dur); shape(g, waves[1], w, h * .73, h * .2, 0, dur); }
+    for (const o of T()) { g.fillStyle = LANE[o.s]; g.beginPath(); g.roundRect(x(o.t) - 1, o.s * h / 2 + 3, 2, h / 2 - 6, 1); g.fill(); }
+    g.fillStyle = '#ffffff12'; g.strokeStyle = '#ffffff55'; g.lineWidth = 1; const a = Math.max(.5, x(left())), b = Math.min(w - .5, x(left() + view)); g.beginPath(); g.roundRect(a, .5, Math.max(4, b - a), h - 1, 7); g.fill(); g.stroke();
+    g.fillStyle = INK; g.fillRect(x(t) - .75, 0, 1.5, h);
+  }
+  for (const s of [0, 1]) $(s ? '#tapS' : '#tap').style.setProperty('--hit', (au.paused ? 0 : amp(T().filter(o => o.s === s).map(o => [o.t, 1]), t)).toFixed(3));
+  if (!au.paused && on('#click')) for (const o of T()) if (o.t > last && o.t <= t && t - last < .2) tick(o.s);
+  last = t;
+}
+
+// ---- mouse and trackpad
+const m = $('#main'); let drag = null;
+const under = e => { const w = m.clientWidth, s = lanes(m.clientHeight).laneAt(e.offsetY); let b = null, bd = 13; for (const o of T()) { const d = Math.abs(X(o.t, w) - e.offsetX); if (o.s === s && d < bd) { bd = d; b = o; } } return b; };
+m.onpointerdown = e => {
+  const o = under(e), w = m.clientWidth; m.setPointerCapture(e.pointerId); sel = o;
+  if (o) { au.pause(); keep(); drag = { o, off: o.t - at(e.offsetX, w), x: e.offsetX, y: e.offsetY }; } else drag = { x: e.offsetX, t: now(), was: !au.paused }; refresh(); wake();
+};
+m.onpointermove = e => {
+  const w = m.clientWidth; if (!drag) { m.style.cursor = under(e) ? 'grab' : 'default'; return; }
+  if (!drag.go && Math.hypot(e.offsetX - drag.x, drag.o ? e.offsetY - drag.y : 0) < 4) return; drag.go = true; m.style.cursor = 'grabbing';
+  if (!drag.o) { au.pause(); const t = drag.t - (e.offsetX - drag.x) / w * view; seek(t); return hear(t); }
+  let t = clamp(at(e.offsetX, w) + drag.off, 0, dur); if (on('#align') && !e.altKey) t = nearHit(t, 7 / w * view) ?? t;
+  drag.o.t = +t.toFixed(3); drag.o.born = undefined; drag.o.s = lanes(m.clientHeight).laneAt(e.offsetY); hear(t, .12, 90); refresh(); wake();
+};
+m.onpointerup = m.onpointercancel = () => { if (!drag) return; const d = drag; drag = null; m.style.cursor = 'default'; if (d.o) { if (d.go) { T().sort(by); save(); } else { hist.pop(); hear(d.o.t, .15, 0); } } else if (d.go && d.was) play(); wake(); };
+m.ondblclick = e => { if (!under(e)) tap(lanes(m.clientHeight).laneAt(e.offsetY), at(e.offsetX, m.clientWidth)); };
+m.addEventListener('wheel', e => { e.preventDefault(); if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { au.pause(); const t = now() + e.deltaX / m.clientWidth * view; seek(t); hear(t); } else zoom(Math.exp(e.deltaY * .002)); }, { passive: false });
+const ov = $('#over'); let od = false; const os = e => { const t = e.offsetX / ov.clientWidth * dur; seek(t); if (au.paused) hear(t); };
+ov.onpointerdown = e => { od = true; ov.setPointerCapture(e.pointerId); os(e); }; ov.onpointermove = e => od && os(e); ov.onpointerup = ov.onpointercancel = () => { od = false; };
+
+// ---- buttons
+$('#play').onclick = () => toggle(); for (const s of [0, 1]) { const b = $(s ? '#tapS' : '#tap'); b.onpointerdown = () => tap(s); }
+$('#size').onclick = swap; $('#del').onclick = remove; $('#back').onclick = () => move(-.005); $('#fwd').onclick = () => move(.005);
+$('#undo').onclick = () => travel(hist, redo); $('#snap').onclick = alignAll; $('#clear').onclick = () => { if (T().length) { keep(); taps[song] = []; sel = null; save(); } };
+$('#drums').onclick = () => { flip('#drums'); if (urls.mix) useTrack(); }; $('#click').onclick = () => { flip('#click'); audio(); }; $('#align').onclick = () => flip('#align'); $('#app-on').onclick = () => { flip('#app-on'); wake(); };
+$('#loop').onclick = () => setLoop(loop ? null : { a: Math.max(0, left()), b: Math.min(dur, left() + view) });
+const speeds = [...document.querySelectorAll('[data-r]')]; for (const b of speeds) b.onclick = () => { au.playbackRate = au.defaultPlaybackRate = +b.dataset.r; for (const x of speeds) x.ariaPressed = String(x === b); };
+$('#done').onclick = () => {
+  const n = song, yes = !done[n];
+  fetch(`/done?song=${n}&on=${yes ? 1 : 0}`, { method: 'POST', headers: { 'content-type': 'application/json' } }).then(r => {
+    if (!r.ok) throw 0; done[n] = yes; if (song !== n) return; refresh(); say(yes ? 'These taps will be used for training' : 'These taps won’t be used yet');
+    const nx = Object.keys(songs).find(k => !done[k]); $('#next').hidden = !yes || !nx; if (nx) { $('#next').textContent = `Next: ${songs[nx]}`; $('#next').onclick = () => open(nx); }
+  }).catch(() => say('Could not save'));
+};
+addEventListener('click', e => { if (e.detail) e.target.closest('button')?.blur(); wake(); }); // a clicked button must not keep the keyboard
+
+// ---- keyboard
+const once = { Comma: () => tap(0), Period: () => tap(1), KeyB: swap, KeyD: () => $('#drums').click(), KeyL: () => $('#loop').click(), KeyC: () => $('#click').click(), KeyA: () => $('#align').click(), KeyO: () => $('#app-on').click(), Backspace: remove, Delete: remove, Escape: () => { sel = null; refresh(); },
+  BracketLeft: () => setLoop({ a: now(), b: loop && loop.b > now() ? loop.b : Math.min(dur, now() + view / 2) }), BracketRight: () => setLoop({ a: loop && loop.a < now() ? loop.a : Math.max(0, now() - view / 2), b: now() }), Digit1: () => speeds[0].click(), Digit2: () => speeds[1].click(), Digit3: () => speeds[2].click() };
+addEventListener('keydown', e => {
+  const k = { ',': 'Comma', '.': 'Period' }[e.key] || e.code, lib = $('#library').matches(':popover-open'); wake();
+  if (lib) { if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); const l = [...$('#library').querySelectorAll('button')], i = l.indexOf(document.activeElement); l[clamp(i + (k === 'ArrowDown' ? 1 : -1), 0, l.length - 1)].focus(); } return; }
+  if (e.metaKey || e.ctrlKey) { if (k === 'KeyZ') { e.preventDefault(); e.shiftKey ? travel(redo, hist) : travel(hist, redo); } return; }
+  if (e.key === '?') { e.preventDefault(); return $('#more').togglePopover(); }
+  if (k === 'Escape' && $('#more').matches(':popover-open')) return;
+  if (k === 'Enter' && e.target.closest?.('button')) return;
+  if (k === 'Space' || k === 'Enter') { e.preventDefault(); if (!e.repeat) toggle(e.shiftKey); return; }
+  if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); const d = k === 'ArrowLeft' ? -1 : 1; return e.altKey ? move(d * (e.shiftKey ? .025 : .005), e.repeat) : scrubOn(d, e.shiftKey); }
+  if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); return pick(k === 'ArrowUp' ? -1 : 1); }
+  if (k === 'Minus' || k === 'Equal') { e.preventDefault(); return zoom(k === 'Minus' ? 1.25 : .8); }
+  if (once[k]) { e.preventDefault(); if (!e.repeat) once[k](); }
+});
+addEventListener('keyup', e => { if (e.code === 'Space' && !$('#library').matches(':popover-open')) e.preventDefault(); if (scrub && e.code === (scrub.dir < 0 ? 'ArrowLeft' : 'ArrowRight')) scrubOff(); });
+addEventListener('blur', scrubOff); addEventListener('resize', wake); new ResizeObserver(wake).observe($('#stage'));
+
+fetch('/songs').then(r => r.json()).then(d => {
+  songs = d.songs; done = d.taps.done || {};
+  for (const n of Object.keys(songs)) { let b = d.taps[n], s = d.taps.small?.[n]; if (!b && !s && localStorage['taps_' + n]) { const l = JSON.parse(localStorage['taps_' + n]); b = l.big || l; s = l.small; } taps[n] = unpack(b, s); }
+  open(Object.keys(songs).find(n => !done[n]) || Object.keys(songs)[0]); draw();
+}).catch(() => say('Could not reach the page server'));
+</script>
+</html>

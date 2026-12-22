@@ -1,0 +1,13 @@
+# song audio and everything made from it stays local
+previews
+demucs
+Dmash
+Vmash
+Smash
+models
+wm_*
+btm_*
+*.npz
+*.log
+new-kick-model.js
+__pycache__
