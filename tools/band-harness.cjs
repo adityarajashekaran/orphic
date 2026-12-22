@@ -5,10 +5,11 @@ const fs = require('fs'), path = require('path');
 const FFT = 4096;
 const ENGINE = path.join(__dirname, '../js/band-analysis.js');
 const MODEL = path.join(__dirname, '../js/kick-model.js');
+const PARTS = ['band-onsets.js', 'band-notes.js', 'beat-clock.js'].map(f => path.join(__dirname, '../js', f));
 
 function loadBandAnalysis(file = ENGINE, model = MODEL) {
   const window = { ORPHIC: {} };
-  for (const src of [model, file]) new Function('window', fs.readFileSync(src, 'utf8'))(window);
+  for (const src of [model, ...PARTS, file]) new Function('window', fs.readFileSync(src, 'utf8'))(window);
   return window.ORPHIC.BandAnalysis();
 }
 
@@ -20,8 +21,9 @@ for (let i = 0; i < FFT / 2; i++) {
 }
 const re = new Float64Array(FFT), im = new Float64Array(FFT);
 
-/** Same output as AnalyserNode.getByteFrequencyData with smoothing 0. */
-function byteSpectrum(td, fd) {
+/** Same output as AnalyserNode.getByteFrequencyData with smoothing 0 (and, in `specDb`,
+ *  getFloatFrequencyData). */
+function byteSpectrum(td, fd, specDb) {
   for (let i = 0; i < FFT; i++) { re[i] = td[i] * win[i]; im[i] = 0; }
   for (let i = 1, j = 0; i < FFT; i++) {
     let bit = FFT >> 1;
@@ -39,6 +41,7 @@ function byteSpectrum(td, fd) {
   }
   for (let i = 0; i < fd.length; i++) {
     const db = 20 * Math.log10(Math.hypot(re[i], im[i]) / FFT + 1e-12);
+    if (specDb) specDb[i] = db;
     fd[i] = Math.max(0, Math.min(255, Math.floor(255 * (db + 100) / 70)));
   }
 }
@@ -46,12 +49,15 @@ function byteSpectrum(td, fd) {
 /** Play `pcm` and call onFrame(seconds, bands) every frame.
  *  opts: sr, fps, file (engine to load), model (its kick model), spectrum (false skips the FFT when
  *  only the kick detector matters), bassFast(t), synthetic,
+ *  sides ([left, right] PCM, when `pcm` is their mix),
  *  jitter (0..1 random frame-time variation), chunk (seconds: live capture
  *  delivers audio in bursts, so the newest sample can lag the frame clock) */
 function play(pcm, opts, onFrame) {
   const { sr = 48000, fps = 60, file, spectrum = false, bassFast, synthetic, jitter = 0, chunk = 0, model } = opts;
   const bands = loadBandAnalysis(file, model);
-  const engine = { freqData: new Uint8Array(FFT / 2), timeData: null, binHz: sr / FFT };
+  const engine = { freqData: new Uint8Array(FFT / 2), timeData: null, specDb: new Float32Array(FFT / 2), binHz: sr / FFT };
+  const sides = opts.sides && opts.sides.map(p => { const o = new Float32Array(FFT + p.length + sr); o.set(p, FFT); return o; });
+  if (sides) { engine.leftData = new Uint8Array(FFT / 2); engine.rightData = new Uint8Array(FFT / 2); }
   const f = { bassFast: 0 }, secs = pcm.length / sr;
   const padded = new Float32Array(FFT + pcm.length + sr); // silence either side
   padded.set(pcm, FFT);
@@ -62,7 +68,8 @@ function play(pcm, opts, onFrame) {
     t += dt;
     const end = Math.floor((chunk ? Math.floor(t / chunk) * chunk : t) * sr);
     engine.timeData = padded.subarray(end, end + FFT); // the FFT samples before `end`
-    if (spectrum) byteSpectrum(engine.timeData, engine.freqData);
+    if (spectrum) byteSpectrum(engine.timeData, engine.freqData, engine.specDb);
+    if (sides) sides.forEach((s, i) => byteSpectrum(s.subarray(end, end + FFT), i ? engine.rightData : engine.leftData));
     if (bassFast) f.bassFast = bassFast(t);
     bands.update(dt, { engine, f, synthetic });
     onFrame(t, bands);

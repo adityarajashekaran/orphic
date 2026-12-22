@@ -311,6 +311,7 @@
         for (let i = 0; i < fd.length; i++) {
           const mag = Math.hypot(re[i], im[i]) / FN;
           const db = 20 * Math.log10(mag + 1e-12);
+          engine.specDb[i] = db;
           fd[i] = Math.max(0, Math.min(255, Math.round(255 * (db + 100) / 70)));
         }
       };

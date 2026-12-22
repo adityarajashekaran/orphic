@@ -1,6 +1,7 @@
 /* Kick and snare detector tests on signals whose true events are known exactly, run
  * through the real js/band-analysis.js.   npm run test:audio
- * Every case runs at several refresh rates: the answer must not change. */
+ * Every case runs at several refresh rates: the answer must not change.
+ * `node tools/test-band-analysis.cjs 2/4` runs the second quarter only. */
 const { drums, kicks } = require('./band-harness.cjs');
 const TAU = 2 * Math.PI, SECS = 8, WARM = 0.9;
 const LATE = 0.055; // a kick must be reported within this long, plus one frame
@@ -126,6 +127,9 @@ const CLOCKS = [
   { fps: 60, jitter: 0.5, chunk: 0.01 }, { fps: 120, jitter: 0.5, chunk: 0.01 }, // as live capture behaves
 ];
 
+const [PART, PARTS] = (process.argv[2] || '1/1').split('/').map(Number);
+let turn = 0;
+const mine = () => turn++ % PARTS === PART - 1;
 let failed = 0;
 function check(name, clock, got, truth, may = [], stray = may.length) {
   const late = (k, t) => k.t >= t - 0.012 && k.t < t + LATE + 1 / clock.fps;
@@ -146,6 +150,7 @@ function check(name, clock, got, truth, may = [], stray = may.length) {
 }
 
 for (const [name, make] of Object.entries(CASES)) {
+  if (!mine()) continue;
   SR = 48000;
   const { pcm, truth, may, stray, snare = [] } = make();
   const ok = CLOCKS.map(c => {
@@ -156,18 +161,19 @@ for (const [name, make] of Object.entries(CASES)) {
   if (ok) console.log(`ok   ${name}`);
 }
 for (SR of [44100, 96000]) { // other output devices
+  if (!mine()) continue;
   const { pcm, truth } = CASES['kicks over medium bass']();
   if (check(`${SR} Hz device`, { fps: 60 }, kicks(pcm, { sr: SR }), truth)) console.log(`ok   ${SR} Hz device`);
 }
 SR = 48000;
-{ // soft kicks between main ones: heard, but marked as soft (below 0.4)
+if (mine()) { // soft kicks between main ones: heard, but marked as soft (below 0.4)
   const pcm = silence(), soft = t => (t - 1) % 1 > 0.4;
   for (let t = 1; t < SECS - 0.6; t++) { kick(pcm, t); kick(pcm, t + 0.5, 0.3); }
   const wrong = kicks(pcm).filter(k => k.t > 2 && (k.s < 0.4) !== soft(k.t)).length;
   if (wrong) failed++;
   console.log(`${wrong ? 'FAIL' : 'ok  '} soft kicks between main ones (${wrong} judged wrong)`);
 }
-{ // a quiet section straight after a loud one: its drums are just as clear
+if (mine()) { // a quiet section straight after a loud one: its drums are just as clear
   for (const db of [-8, -12]) { // (scored from a second after the drop)
     const pcm = silence(), k = [], s = [];
     for (let t = 0.5; t < SECS - 0.6; t++) { kick(pcm, t); drawSnare(pcm, t + 0.5); if (t > 5) { k.push(t); s.push(t + 0.5); } }
@@ -178,14 +184,14 @@ SR = 48000;
     if (ok) console.log(`ok   ${-db} dB quieter section`);
   }
 }
-{ // strummed and picked guitar with no drums: next to nothing may fire
+if (mine()) { // strummed and picked guitar with no drums: next to nothing may fire
   const { make } = require('./guitar.cjs'), got = { kicks: 0, snares: 0 };
   for (let id = 9000; id < 9008; id++) { const d = drums(make(id), { sr: 44100 }); got.kicks += d.kicks.length; got.snares += d.snares.length; }
   const ok = got.kicks + got.snares <= 4;
   if (!ok) failed++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} guitar without drums (${got.kicks} kicks, ${got.snares} snares in 112 s)`);
 }
-{ // the synthetic stand-in must stay off for real audio, on for screenshot mode
+if (mine()) { // the synthetic stand-in must stay off for real audio, on for screenshot mode
   const bassFast = t => Math.max(0, Math.sin(t * 4)) * 0.8;
   const real = kicks(silence(), { bassFast }).length, synth = kicks(silence(), { bassFast, synthetic: true }).length;
   const ok = real === 0 && synth > 0;

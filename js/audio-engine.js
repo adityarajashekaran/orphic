@@ -33,6 +33,9 @@
       this.micDeviceId = null;      // preferred mic device (remembered across toggles)
 
       this.freqData = new Uint8Array(FFT_SIZE / 2);
+      this.specDb = new Float32Array(FFT_SIZE / 2).fill(-Infinity); // dB, without freqData's -30 dB ceiling
+      this.leftData = new Uint8Array(FFT_SIZE / 2);
+      this.rightData = new Uint8Array(FFT_SIZE / 2);
       this.timeData = new Float32Array(FFT_SIZE);
       this.binHz = 0;
       this.onSourceEnd = null;      // callback(which) — a source stopped externally
@@ -56,6 +59,16 @@
         this.mixBus = this.ctx.createGain();
         this.mixBus.gain.value = 1;
         this.mixBus.connect(this.analyser); // analyser only — never ctx.destination
+        // each side on its own, for where sounds sit from left to right
+        const split = this.ctx.createChannelSplitter(2);
+        this.mixBus.connect(split);
+        this.sides = [0, 1].map((ch) => {
+          const a = this.ctx.createAnalyser();
+          a.fftSize = FFT_SIZE;
+          a.smoothingTimeConstant = 0;
+          split.connect(a, ch);
+          return a;
+        });
         this.binHz = this.ctx.sampleRate / FFT_SIZE;
       }
       if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -230,7 +243,7 @@
     // zero the spectrum once nothing is live, so the idle groove starts clean
     _clearIfIdle() {
       if (!this.active) {
-        this.freqData.fill(0);
+        this.freqData.fill(0); this.leftData.fill(0); this.rightData.fill(0);
         this.timeData.fill(0);
       }
     }
@@ -243,7 +256,7 @@
         clearInterval(this._silenceTimer);
         this._silenceTimer = null;
       }
-      this.freqData.fill(0);
+      this.freqData.fill(0); this.leftData.fill(0); this.rightData.fill(0);
       this.timeData.fill(0);
       if (this.onSourcesChanged) this.onSourcesChanged();
     }
@@ -257,6 +270,9 @@
       if (this.injector) { this.injector(); return true; }
       if (!this.analyser) return false;
       this.analyser.getByteFrequencyData(this.freqData);
+      this.analyser.getFloatFrequencyData(this.specDb); // (the same FFT, so no extra work)
+      this.sides[0].getByteFrequencyData(this.leftData);
+      this.sides[1].getByteFrequencyData(this.rightData);
       this.analyser.getFloatTimeDomainData(this.timeData);
       return true;
     }

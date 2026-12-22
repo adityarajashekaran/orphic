@@ -7,49 +7,50 @@
  * (If a scene needs a measurement not here, add it here as neutral data —
  * keep interpretation in the scene.)
  *
- * Eight log-spaced bands, edges below (band 0 = sub/kick … 7 = air). Per
- * frame, per band b:
- *   energy[b]   0..1  raw band level (unnormalised; bass-dominated, honest)
- *   env[b]      0..1  auto-gained level, fast attack / slow release — "how
- *                     active is this band now" with treble as legible as bass
- *   envSlow[b]  0..1  auto-gained level, groove-speed — the musical line
- *   onset[b]    0..1  transient strength this frame: band-limited spectral
- *                     flux vs a drift-proof reference with an ABSOLUTE floor,
- *                     so a quiet band never reports a transient on a leaked
- *                     crumb of a loud sound elsewhere. Reports on EVERY band a
- *                     transient touches — de-confliction/ownership is a scene
- *                     decision, not ours.
- *   tonal[b]    0..1  tonality (0 noisy → 1 pure tone), from spectral flatness
- * Scalar:
- *   lowTransient 0..1 low-latency TIME-DOMAIN kick strength, non-zero for
- *                     exactly ONE frame per event, usually 20-50ms after it
- *                     starts. A sudden low hit is nominated here and judged by
- *                     a small learned model (kick-model.js), so bass notes,
- *                     wobbles and snares are meant to stay out. The song's own
- *                     kick level is learned as it plays: ~0.92 is "a normal kick
- *                     here" in any mix, and a hit the model doubts reports less.
- *                     Time-domain because the FFT path is ~80ms late on kicks,
- *                     and evaluated on a fixed 2ms audio clock so refresh rate
- *                     cannot change the result.
- *                     Below 0.4 = a SOFT kick: far weaker than this song's main
- *                     ones, the in-between hits people don't tap along to.
- *   snareTransient 0..1 the same for snares and claps: one frame per hit, own
- *                     model, also on the time-domain clock. A drum that is kick
- *                     AND snare can report both, a few ms apart.
- *   lift         0..1 where this passage sits in the song: 0 = its thinnest, 1 =
- *                     its fullest, 0.5 = the middle, or nothing to compare yet.
- *                     Holds through a whole chorus, where env settles back to
- *                     ~0.5 within seconds. Moves over a second or two, so it is
- *                     for moods, never for hits.
- *   lowRms, lowRef    the detector's raw envelope (this frame's peak) and its
- *                     trailing reference (exposed for the band-scope view)
+ * Eight log-spaced bands, edges below (band 0 = sub/kick … 7 = air). Everything
+ * is the same at any refresh rate and any playback volume.
+ *
+ * HITS: things that just happened. Non-zero for exactly ONE frame each.
+ *   lowTransient    a kick, 0..1. ~0.92 is a normal kick for this song, below 0.4 a
+ *                   SOFT one that people don't tap along to. 20-50 ms after it starts.
+ *                   Judged by a small learned model (kick-model.js), so bass notes,
+ *                   wobbles and snares are meant to stay out.
+ *   snareTransient  a snare or clap, the same way. A drum that is both reports both.
+ *   onset[b]        which bands were struck and how sharply, 0..1, for ANY sound
+ *                   (hats, notes, strums, consonants). One hit reports all the bands
+ *                   it touched in the same frame. 10-35 ms (band-onsets.js)
+ *   attack          the same for the upper bands together: anything crisp
+ *   noteOnset[12]   which pitch classes were struck, C = 0 (band-notes.js)
+ *   drop            the song just came back in full after thinning out
+ *   wake            jumps to 1 when sound returns after a rest, then fades
+ * LEVELS: how things are now. Smooth, 0..1.
+ *   env[b]          how active a band is against its own last few seconds: 0.5 is
+ *                   its average. Fast up, slow down. Treble as legible as bass.
+ *   envSlow[b]      the same at groove speed: the musical line
+ *   low, mid, high  env averaged over bands 0-1, 2-4, 5-7
+ *   energy[b]       the band's plain level, not evened out (bass always wins)
+ *   level           overall loudness against the song's loudest moments
+ *   tonal[b]        0 noisy .. 1 a pure tone
+ *   bright          where the weight of the sound sits: 0 all bass .. 1 all air
+ *   quiet           rises to 1 over a rest, snaps back on sound
+ *   white[512]      the full spectrum, 30 Hz to 16 kHz in equal steps per octave,
+ *                   every column against its own average (bytes; 128 = average)
+ *   pan[b]          -1 left .. 1 right        width[b]  0 mono .. 1 wide stereo
+ *   chroma[12]      how present each pitch class is
+ * SECTIONS: slow, for moods and never for hits.
+ *   lift            where this passage sits in the song: 0 = its thinnest, 1 = its
+ *                   fullest. Holds through a whole chorus, where env settles back.
+ *   trend           -1 thinning out .. 1 building up, over the last six seconds
+ * MOTION: clocks that only ever run forwards, faster when there is more sound.
+ *   flow[b], flowAll   use as animation time, so motion follows the music smoothly
+ * TEMPO: a PREDICTION, for ornament only (beat-clock.js)
+ *   bpm, beatPhase, beatConf, beat
+ * For the band-scope view: lowRms, lowRef, the kick detector's own envelope.
+ *
+ * Pitch, vowels and speech detection live in features.js and classifier.js.
  *
  * Tests: `npm run test:audio` (known signals), and on real songs
  * tools/validate-band-analysis.cjs. Both run THIS file, not a copy.
- *
- * Auto-gain = each band scored against its own ~3s running average, so every
- * band's dynamics are comparable regardless of the spectrum's tilt. Absolute
- * floors anchor the relative measures so nothing is invented out of silence.
  */
 (function () {
   'use strict';
@@ -59,7 +60,11 @@
   const EDGES = [30, 90, 180, 350, 700, 1400, 3000, 6000, 12000];
   // envelope release per band (s): low bands linger, air snaps back
   const REL = [0.42, 0.38, 0.32, 0.26, 0.20, 0.16, 0.12, 0.10];
-  const FLUX_ABS = 0.006;
+  // how far env moves per unit of energy above the band's average. Highs swing over fewer dB
+  const LOUDER = [1.0, 0.95, 1.05, 1.1, 1.27, 1.38, 1.5, 1.63];
+  const AVERAGE_T = 3;       // s of a band's own recent past it is compared with
+  const COLUMNS = 512, WHITE_LOW = 30, WHITE_HIGH = 16000, WHITE_T = 6; // the evened-out spectrum
+  const SHOW_LEVEL = 0.10;   // energy below this is mostly hiss: don't blow it up
 
   // ---- low transient (kick) detector, all times in seconds ----
   const LOW_HOP = 0.002;     // envelope grid: detection runs per hop, not per frame
@@ -268,7 +273,7 @@
    *   - STRUCK: a fresh knock, higher-pitched than any boom, for a second kick
    *     landing while the first still rings.
    * The kick ear then decides whether it really was a kick. */
-  function makeLowDetector() {
+  function makeLowDetector(onHop) {
     const BACK_HOPS = Math.round(LOW_BACK_T / LOW_HOP);
     const GAP_HOPS = Math.round(LOW_GAP_T / LOW_HOP);
     const REFR_HOPS = Math.round(LOW_REFR / LOW_HOP);
@@ -398,6 +403,7 @@
         for (let k = n - 1; k >= 0; k--) { // oldest hop first
           const end = need - 1 - k * hop;
           ear.push(td, o + end + 1 - hop, hop, sr);
+          onHop(td, o + end + 1 - hop, hop, sr);
           this.snare = Math.max(this.snare, snares.step());
           const e = Math.sqrt(Math.max(0, cum[end] - cum[end - rmsN]) / rmsN);
           if (e > this.rms) this.rms = e;
@@ -427,7 +433,7 @@
   function makeLift() {
     let now = 0, lo = 0, hi = 0, silence = Infinity, heard = 0, at = 0.5;
     /** Fed every frame; glides, so a song ending or starting never makes it jump. */
-    return function lift(dt, energy) {
+    function lift(dt, energy) {
       let full = 0;
       for (let b = 0; b < N; b++) full += energy[b] * FULL_DB / N;
       const toward = (from, to, T) => from + (to - from) * (1 - Math.exp(-dt / T));
@@ -450,44 +456,93 @@
       lo = toward(lo, now, now < lo ? SPAN_T : FORGET_T);
       lo = Math.max(lo, hi - SPAN_MAX);
       const spot = 0.5 + (now - (hi + lo) / 2) / Math.max(SPAN_MIN, hi - lo);
+      lift.top = hi;
       return at = toward(at, Math.max(0, Math.min(1, spot)), 0.3);
+    }
+    lift.top = 0; // the fullest passage so far, dB
+    return lift;
+  }
+
+  /** A DROP: the moment a song that had thinned out comes back in full. One frame,
+   * on the hit that brings it back. Also how steadily it has been filling up. */
+  function makeDrops() {
+    const JUMP = 7, REST = 6, SLOW_T = 3, FAST_T = 0.12; // dB; s between drops; s; s
+    const HOLD = 0.15;    // s it must have been back for: one loud stab is not a drop
+    const NEAR_TOP = 1.5; // dB: it must come back this close to the fullest the song has been
+    const BINS = 24, EACH = 0.25; // the last six seconds
+    let fast = 0, slow = 0, heard = 0, since = REST, back = 0, timer = 0, sum = 0, n = 0;
+    const past = [];
+    return {
+      drop: 0, trend: 0,
+      update(dt, full, hit, silent, top) {
+        this.drop = 0;
+        if (silent) { heard = 0; past.length = 0; this.trend *= Math.exp(-dt / 0.5); return; }
+        if (!heard) fast = slow = full;
+        heard += dt; since += dt; timer += dt; sum += full; n++;
+        fast += (full - fast) * (1 - Math.exp(-dt / FAST_T));
+        slow += (full - slow) * (1 - Math.exp(-dt / Math.min(SLOW_T, Math.max(0.1, heard))));
+        back = fast - slow > JUMP && fast > top - NEAR_TOP ? back + dt : 0;
+        if (heard > 2 && since > REST && (back > HOLD && hit > 0 || back > 2.5 * HOLD)) {
+          this.drop = Math.min(1, 0.5 + (fast - slow - JUMP) / 16); since = 0;
+        }
+        if (timer < EACH) return;
+        past.push(sum / n); timer = sum = n = 0;
+        if (past.length > BINS) past.shift();
+        const L = past.length;
+        if (L < 8) return;
+        let mx = (L - 1) / 2, my = 0, xy = 0, xx = 0, yy = 0;
+        for (const v of past) my += v / L;
+        past.forEach((v, i) => { xy += (i - mx) * (v - my); xx += (i - mx) ** 2; yy += (v - my) ** 2; });
+        const climb = xy / xx * BINS / 12, steady = yy > 0 ? xy * xy / (xx * yy) : 0; // 12 dB in six seconds = 1
+        this.trend = Math.max(-1, Math.min(1, climb)) * steady;
+      },
     };
   }
 
   M.BandAnalysis = function () {
-    const energy = new Float32Array(N);
-    const avg = new Float32Array(N).fill(0.15);
-    const env = new Float32Array(N), envSlow = new Float32Array(N);
+    const energy = new Float32Array(N), full = new Float32Array(N), avg = new Float32Array(N);
+    const env = new Float32Array(N), envSlow = new Float32Array(N), flow = new Float32Array(N);
     const onset = new Float32Array(N), tonal = new Float32Array(N);
-    const fluxMed = new Float32Array(N).fill(0.01);
-    let prevSpec = null, binOf = null, binN = null;
-    const low = makeLowDetector(), lift = makeLift();
-    let prevBassFast = 0, synthRefr = 0;
+    const pan = new Float32Array(N), width = new Float32Array(N);
+    const white = new Uint8Array(COLUMNS), whiteAvg = new Float32Array(COLUMNS);
+    let binOf = null, binN = null, binsFor = 0, columnAt = null;
+    let heard = 0, loudest = 0, restT = 0, prevBassFast = 0, synthRefr = 0;
+    const hits = M.makeOnsets(EDGES, LOW_HOP), notes = M.makeNotes(), clock = M.makeBeatClock();
+    const lift = makeLift(), drops = makeDrops();
+    const low = makeLowDetector((td, from, n, sr) => {
+      if (hits.push(td, from, n, sr)) for (let b = 0; b < N; b++) onset[b] = Math.max(onset[b], hits.out[b]);
+    });
+    const power = Float32Array.from({ length: 256 }, (_, v) => Math.pow(10, v * FULL_DB / 2550));
+
+    /** which band each bin belongs to, and where each column of `white` reads */
+    function layOut(bins, binHz) {
+      binsFor = bins * binHz;
+      binOf = new Int8Array(bins).fill(-1); binN = new Float32Array(N);
+      for (let i = 1; i < bins; i++) for (let b = 0; b < N; b++) {
+        if (i * binHz >= EDGES[b] && i * binHz < EDGES[b + 1]) { binOf[i] = b; binN[b]++; break; }
+      }
+      columnAt = Float32Array.from({ length: COLUMNS }, (_, c) =>
+        Math.min(bins - 2, WHITE_LOW * Math.pow(WHITE_HIGH / WHITE_LOW, c / (COLUMNS - 1)) / binHz));
+    }
 
     return {
-      N, EDGES, energy, env, envSlow, onset, tonal,
-      lowTransient: 0, snareTransient: 0, lift: 0.5, lowRms: 0, lowRef: 0,
+      N, EDGES, energy, env, envSlow, onset, tonal, flow, pan, width, white,
+      chroma: notes.chroma, noteOnset: notes.noteOnset,
+      lowTransient: 0, snareTransient: 0, attack: 0, lift: 0.5, trend: 0, drop: 0,
+      low: 0, mid: 0, high: 0, level: 0, bright: 0, flowAll: 0, quiet: 0, wake: 0,
+      bpm: 0, beatPhase: 0, beatConf: 0, beat: 0, lowRms: 0, lowRef: 0,
 
       update(dt, audio) {
         const engine = audio.engine, f = audio.f;
-        const fd = engine.freqData, td = engine.timeData;
+        const fd = engine.freqData, td = engine.timeData, db = engine.specDb;
         if (!fd) return;
-        if (!binOf || prevSpec.length !== fd.length) {
-          const binHz = engine.binHz || 44100 / 4096;
-          binOf = new Int8Array(fd.length).fill(-1);
-          binN = new Float32Array(N);
-          for (let i = 1; i < fd.length; i++) {
-            const hz = i * binHz;
-            for (let b = 0; b < N; b++) {
-              if (hz >= EDGES[b] && hz < EDGES[b + 1]) { binOf[i] = b; binN[b]++; break; }
-            }
-          }
-          prevSpec = new Uint8Array(fd.length);
-        }
-        const sr = (engine.binHz || 10.77) * (td ? td.length : 4096);
+        const binHz = engine.binHz || 44100 / 4096, sr = binHz * (td ? td.length : 4096);
+        if (binsFor !== fd.length * binHz) layOut(fd.length, binHz);
+        const ease = (from, to, T) => from + (to - from) * (1 - Math.exp(-dt / T));
 
-        // ---- time-domain low-frequency transient (kick) measurement ----
+        // ---- hits, in the time domain ----
         this.lowTransient = this.snareTransient = 0;
+        onset.fill(0);
         if (td && td.length >= 2048) {
           low.update(dt, td, sr);
           this.lowTransient = low.strength;
@@ -501,50 +556,103 @@
           synthRefr -= dt;
           if (synthRefr <= 0 && prevBassFast < 0.55 && f.bassFast >= 0.55) {
             synthRefr = LOW_REFR;
-            this.lowTransient = Math.min(1, 0.55 + f.bassFast * 0.45);
+            this.lowTransient = onset[0] = onset[1] = Math.min(1, 0.55 + f.bassFast * 0.45);
           }
           prevBassFast = f.bassFast;
         }
+        this.attack = Math.max(onset[4], onset[5], onset[6], onset[7]);
+        let any = Math.max(this.lowTransient, this.snareTransient);
+        for (let b = 0; b < N; b++) any = Math.max(any, onset[b]);
+
+        // ---- loudness and rests ----
+        let rms = 0;
+        if (td) for (let i = 0; i < td.length; i++) rms += td[i] * td[i];
+        rms = td ? Math.sqrt(rms / td.length) : 0;
+        loudest = Math.max(rms, loudest * Math.pow(0.5, dt / 8), 1e-3);
+        this.level = ease(this.level, rms / loudest, rms / loudest > this.level ? 0.02 : 0.25);
+        const silent = rms < 0.0015 || rms < loudest * 0.03;
+        this.quiet = ease(this.quiet, silent ? 1 : 0, silent ? 0.6 : 0.08);
+        this.wake *= Math.pow(0.5, dt / 0.15);
+        if (!silent && restT > 0.45) this.wake = 1;
+        restT = silent ? restT + dt : 0;
+        if (restT > GAP_T) heard = 0;
+        else heard += dt;
 
         // ---- spectral side: one pass over the bins ----
-        const sum = new Float32Array(N), flux = new Float32Array(N);
-        const linSum = new Float32Array(N), logSum = new Float32Array(N);
+        const sum = new Float32Array(N), linSum = new Float32Array(N), logSum = new Float32Array(N);
+        // the byte spectrum stops at -30 dB, which loud bass passes all the time
+        const at = i => (fd[i] === 255 && db ? Math.max(255, (db[i] + 100) * 255 / FULL_DB) : fd[i]);
         for (let i = 1; i < fd.length; i++) {
           const b = binOf[i];
           if (b < 0) continue;
-          const v = fd[i];
+          const v = at(i);
           sum[b] += v;
-          const d = v - prevSpec[i];
-          if (d > 0) flux[b] += d;
           linSum[b] += Math.exp(v * 0.027); logSum[b] += v * 0.027;
-          prevSpec[i] = v;
         }
-
-        const kSlowA = 1 - Math.exp(-dt / 0.35), kSlowR = 1 - Math.exp(-dt / 0.70);
-        const kA = 1 - Math.exp(-dt / 0.010);
-        const kTonal = 1 - Math.exp(-dt / 0.40), kAvg = 1 - Math.exp(-dt / 3.0);
-
+        // compared with its own recent past; at the start of a song that is all there is
+        const kAvg = Math.max(1 - Math.exp(-dt / AVERAGE_T), Math.min(1, dt / Math.max(heard, dt)));
+        let weight = 0, where = 0;
         for (let b = 0; b < N; b++) {
           const n = Math.max(1, binN[b]);
-          energy[b] = sum[b] / (n * 255);
-          avg[b] += (energy[b] - avg[b]) * kAvg;
-          // auto-gain: neutral linear map, band's own average → ~0.5
-          const g = Math.min(1, (energy[b] / Math.max(avg[b], 0.02)) * 0.5)
-                    * Math.min(1, energy[b] / 0.02);
-          env[b] += (g - env[b]) * (g > env[b] ? kA : 1 - Math.exp(-dt / REL[b]));
-          envSlow[b] += (g - envSlow[b]) * (g > envSlow[b] ? kSlowA : kSlowR);
+          full[b] = sum[b] / (n * 255);
+          energy[b] = Math.min(1, full[b]);
+          avg[b] += (full[b] - avg[b]) * kAvg;
+          // auto-gain. Energy is in dB, so a DIFFERENCE from the average means the same
+          // for loud and quiet music (a ratio made loud songs look flat)
+          const g = Math.max(0, Math.min(1, 0.5 + (full[b] - avg[b]) * LOUDER[b])) * Math.min(1, full[b] / 0.02);
+          env[b] = ease(env[b], g, g > env[b] ? 0.010 : REL[b]);
+          envSlow[b] = ease(envSlow[b], g, g > envSlow[b] ? 0.35 : 0.70);
+          flow[b] += dt * (0.05 + envSlow[b] * 1.2);
           // tonality from spectral flatness (geo/arith mean of linear power)
           const flat = Math.exp(logSum[b] / n) / Math.max(1e-6, linSum[b] / n);
-          tonal[b] += (Math.max(0, Math.min(1, (0.85 - flat) / 0.35)) - tonal[b]) * kTonal;
-          // onset: flux above a drift-proof, absolutely-floored reference,
-          // mapped to 0..1 (ratio 1 = at floor → 0, ratio 3 = strong → 1)
-          const fx = flux[b] / (n * 255);
-          const ratio = fx / Math.max(fluxMed[b] * 2.0, FLUX_ABS);
-          onset[b] = Math.min(1, Math.max(0, (ratio - 1.0) * 0.5));
-          fluxMed[b] += (fx > fluxMed[b] ? 1 : -1) * fluxMed[b] * 0.006;
-          fluxMed[b] = Math.max(0.0005, fluxMed[b]);
+          tonal[b] = ease(tonal[b], Math.max(0, Math.min(1, (0.85 - flat) / 0.35)), 0.40);
+          const p = full[b] * full[b];
+          weight += p; where += p * b / (N - 1);
         }
-        this.lift = lift(dt, energy);
+        this.low = (env[0] + env[1]) / 2;
+        this.mid = (env[2] + env[3] + env[4]) / 3;
+        this.high = (env[5] + env[6] + env[7]) / 3;
+        this.bright = ease(this.bright, weight > 1e-4 ? where / weight : 0, 0.10);
+        this.flowAll += dt * (0.05 + this.level * 1.2);
+
+        // ---- every frequency against its own average: treble as tall as bass ----
+        const kWhite = Math.max(1 - Math.exp(-dt / WHITE_T), Math.min(1, dt / Math.max(heard, dt)));
+        for (let c = 0; c < COLUMNS; c++) {
+          const x = columnAt[c], i = Math.floor(x), next = Math.ceil(columnAt[Math.min(COLUMNS - 1, c + 1)]);
+          let v = at(i) + (at(i + 1) - at(i)) * (x - i);
+          for (let k = i + 2; k < next; k++) v = Math.max(v, at(k)); // (up high a column spans many bins)
+          v /= 255;
+          whiteAvg[c] += (v - whiteAvg[c]) * kWhite;
+          white[c] = 255 * Math.max(0, Math.min(1, 0.5 + (v - whiteAvg[c]) * 1.6)) * Math.min(1, v / SHOW_LEVEL);
+        }
+
+        // ---- left to right ----
+        const L = engine.leftData, R = engine.rightData;
+        if (L && R) {
+          const l = new Float32Array(N), r = new Float32Array(N), m = new Float32Array(N);
+          for (let i = 1; i < fd.length; i++) {
+            const b = binOf[i];
+            if (b >= 0) { l[b] += power[L[i]]; r[b] += power[R[i]]; m[b] += power[fd[i]]; }
+          }
+          for (let b = 0; b < N; b++) {
+            const both = l[b] + r[b], heardIt = both > binN[b] * 4 && !silent;
+            // a sound sent equally to both sides adds up in the middle; different ones don't
+            const same = (Math.sqrt(l[b]) + Math.sqrt(r[b])) ** 2 / 4;
+            pan[b] = ease(pan[b], heardIt ? (r[b] - l[b]) / both : 0, 0.15);
+            width[b] = ease(width[b], heardIt ? Math.max(0, Math.min(1, 2 * (1 - m[b] / same))) : 0, 0.15);
+          }
+        }
+
+        // ---- notes, sections, tempo ----
+        notes.update(dt, fd, binHz);
+        this.lift = lift(dt, full);
+        let fullness = 0;
+        for (let b = 0; b < N; b++) fullness += full[b] * FULL_DB / N;
+        drops.update(dt, fullness, any, silent && restT > GAP_T, lift.top);
+        this.drop = drops.drop; this.trend = drops.trend;
+        clock.update(dt, this.lowTransient, this.snareTransient, any, restT > 1); // (gaps between hits don't stop it)
+        this.bpm = clock.out.bpm; this.beatPhase = clock.out.beatPhase;
+        this.beatConf = clock.out.beatConf; this.beat = clock.out.beat;
       },
     };
   };
