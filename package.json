@@ -12,7 +12,7 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test:audio": "node tools/test-band-analysis.cjs",
+    "test:audio": "node tools/test-band-analysis.cjs && node tools/test-measures.cjs",
     "test:smoke": "electron-vite build && electron . --smoke",
     "dist:mac": "electron-vite build && electron-builder --mac",
     "dist:win": "electron-vite build && electron-builder --win"

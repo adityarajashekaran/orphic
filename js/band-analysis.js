@@ -36,6 +36,11 @@
  *   snareTransient 0..1 the same for snares and claps: one frame per hit, own
  *                     model, also on the time-domain clock. A drum that is kick
  *                     AND snare can report both, a few ms apart.
+ *   lift         0..1 where this passage sits in the song: 0 = its thinnest, 1 =
+ *                     its fullest, 0.5 = the middle, or nothing to compare yet.
+ *                     Holds through a whole chorus, where env settles back to
+ *                     ~0.5 within seconds. Moves over a second or two, so it is
+ *                     for moods, never for hits.
  *   lowRms, lowRef    the detector's raw envelope (this frame's peak) and its
  *                     trailing reference (exposed for the band-scope view)
  *
@@ -407,6 +412,48 @@
     };
   }
 
+  // lift: how full the song is now, against its own thinnest and fullest passages
+  const FULL_DB = 70;        // energy 0..1 spans this many dB
+  const LIFT_UP_T = 0.7, LIFT_DOWN_T = 1.8; // s; quick to rise, slow enough to ignore the beat
+  const SPAN_T = 2.5;        // s a passage must last to count as thinnest or fullest
+  const FORGET_T = 90;       // s; how slowly old extremes fade
+  const SPAN_MIN = 10;       // dB; a song that varies less than this stays near the middle
+  const SPAN_MAX = 20;       // dB; a near-silent break must not squash everything else
+  const SETTLE_T = 2;        // s of sound to average before there is anything to compare with
+  const GAP_T = 2.5;         // s of silence = a new song (a shorter stop is part of this one)
+
+  /** Fullness = the average level of all eight bands, in dB. Loud masters barely get
+   * louder in a chorus, but they do get fuller: highs, width and voices fill in. */
+  function makeLift() {
+    let now = 0, lo = 0, hi = 0, silence = Infinity, heard = 0, at = 0.5;
+    /** Fed every frame; glides, so a song ending or starting never makes it jump. */
+    return function lift(dt, energy) {
+      let full = 0;
+      for (let b = 0; b < N; b++) full += energy[b] * FULL_DB / N;
+      const toward = (from, to, T) => from + (to - from) * (1 - Math.exp(-dt / T));
+      if (full < 1) {
+        silence += dt;
+        if (silence > GAP_T) return at = toward(at, 0.5, LIFT_DOWN_T);
+      } else {
+        if (silence > GAP_T) heard = 0;
+        silence = 0;
+      }
+      if (heard < SETTLE_T) { // (never trust one frame: the first ones catch a sound mid fade-in)
+        if (!heard) now = full;
+        heard += dt;
+        now += (full - now) * Math.min(1, dt / heard);
+        lo = hi = now;
+        return at = toward(at, 0.5, LIFT_DOWN_T);
+      }
+      now = toward(now, full, full > now ? LIFT_UP_T : LIFT_DOWN_T);
+      hi = toward(hi, now, now > hi ? SPAN_T : FORGET_T);
+      lo = toward(lo, now, now < lo ? SPAN_T : FORGET_T);
+      lo = Math.max(lo, hi - SPAN_MAX);
+      const spot = 0.5 + (now - (hi + lo) / 2) / Math.max(SPAN_MIN, hi - lo);
+      return at = toward(at, Math.max(0, Math.min(1, spot)), 0.3);
+    };
+  }
+
   M.BandAnalysis = function () {
     const energy = new Float32Array(N);
     const avg = new Float32Array(N).fill(0.15);
@@ -414,12 +461,12 @@
     const onset = new Float32Array(N), tonal = new Float32Array(N);
     const fluxMed = new Float32Array(N).fill(0.01);
     let prevSpec = null, binOf = null, binN = null;
-    const low = makeLowDetector();
+    const low = makeLowDetector(), lift = makeLift();
     let prevBassFast = 0, synthRefr = 0;
 
     return {
       N, EDGES, energy, env, envSlow, onset, tonal,
-      lowTransient: 0, snareTransient: 0, lowRms: 0, lowRef: 0,
+      lowTransient: 0, snareTransient: 0, lift: 0.5, lowRms: 0, lowRef: 0,
 
       update(dt, audio) {
         const engine = audio.engine, f = audio.f;
@@ -497,6 +544,7 @@
           fluxMed[b] += (fx > fluxMed[b] ? 1 : -1) * fluxMed[b] * 0.006;
           fluxMed[b] = Math.max(0.0005, fluxMed[b]);
         }
+        this.lift = lift(dt, energy);
       },
     };
   };

@@ -33,6 +33,8 @@ is at the bottom.
 | `onset[b]` | 0..1 transient strength this frame (band-limited flux vs a drift-proof, absolutely-floored reference); fires on **every** band a transient touches |
 | `tonal[b]` | 0..1 tonality (0 noisy → 1 pure tone) |
 
+Scalar: `lift` 0..1 — where this passage sits in the song: 0 its thinnest, 1 its fullest, 0.5 the middle. Holds through a whole chorus (`env` settles back within seconds). For moods, never hits.
+
 Scalar: `lowTransient` 0..1 — low-latency **time-domain** kick strength this frame, 0 when none (`lowRms`/`lowRef` exposed for the scope). The engine makes **no** visual decisions — no accents, ownership, ducking, or display curves. Those live in each scene (see `band-choir` for the reference).
 
 ### ⚠ API translation note
