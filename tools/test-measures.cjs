@@ -206,6 +206,7 @@ if (mine()) {
   for (const fps of [30, 60, 120]) {
     test(`drop: the first hit after a quiet spell, ${fps} fps`, drops(7, beatsFrom(7), fps) === '7.0', drops(7, beatsFrom(7), fps) || 'none');
     test(`drop: the first hit after a full stop, ${fps} fps`, drops(6, beatsFrom(6), fps, true) === '6.0', drops(6, beatsFrom(6), fps, true) || 'none');
+    test(`drop: a one second stop is enough, half a second is not, ${fps} fps`, drops(5.1, beatsFrom(5.1), fps, true) === '5.1' && !drops(4.5, beatsFrom(4.5), fps, true), `${drops(5.1, beatsFrom(5.1), fps, true) || 'none'}, ${drops(4.5, beatsFrom(4.5), fps, true) || 'none'}`);
     test(`drop: not when the drums play through the break, ${fps} fps`, !drops(8, steps(0, 15, 0.5), fps), drops(8, steps(0, 15, 0.5), fps) || 'none');
     test(`drop: not on a hit long after the music returned, ${fps} fps`, !drops(7, beatsFrom(8), fps), drops(7, beatsFrom(8), fps) || 'none');
     test(`drop: not when a new song starts, ${fps} fps`, !drops(11, beatsFrom(11), fps, true), drops(11, beatsFrom(11), fps, true) || 'none');

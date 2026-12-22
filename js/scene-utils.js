@@ -102,6 +102,8 @@
     const TIGHT = 0.45;     // tight enough to count
     const ARM = 0.75;       // s, weighted by tightness, without a main hit
     const FULL = 1.8;       // ..and for the biggest drop
+    const STOP_RATE = 1.2;  // a dead stop is unmistakable, so it arms sooner: in about 1 s.
+                            // (Faster, or a lower ARM, fires on drums alone in a break)
     const LATE = 0.35;      // s after letting go that a hit still belongs to it
     const STOP_MAX = 5;     // s: a longer silence is the end of the song, not a pause
     const MAIN_HIT = 0.35;  // softer kicks neither release it nor break the spell
@@ -117,9 +119,9 @@
           if (still > STOP_MAX) sounded = armed = 0;
           else if (sounded > 2) pull = 1;
         } else { still = 0; sounded += dt; }
-        this.tight += (pull - this.tight) * (1 - Math.exp(-dt / (pull > this.tight ? 0.55 : 0.10)));
+        this.tight += (pull - this.tight) * (1 - Math.exp(-dt / (pull > this.tight ? (still ? 0.35 : 0.55) : 0.10)));
 
-        if (this.tight > TIGHT) { armed += dt * this.tight; loose = 0; }
+        if (this.tight > TIGHT) { armed += dt * (still ? Math.max(this.tight, STOP_RATE) : this.tight); loose = 0; }
         else if ((loose += dt) > LATE) armed = 0;
         this.drop = 0;
         if (hit < MAIN_HIT) return;
