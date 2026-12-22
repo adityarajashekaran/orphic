@@ -18,7 +18,15 @@ export default defineConfig(
     },
   },
   {
-    files: ['**/*.mjs'],
+    // plain Node scripts, outside the TypeScript project
+    files: ['**/*.mjs', '**/*.cjs', 'tools/**/*.js'],
     extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { parserOptions: { projectService: false } },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
+    // one-off measuring scripts, kept as they were run
+    files: ['tools/kick-training/**'],
+    rules: { '@typescript-eslint/no-unused-vars': 'off' },
   },
 )
