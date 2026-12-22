@@ -1,9 +1,10 @@
 /* ORPHIC scene — BAND CHOIR · spectrum voices
  * Eight dimensional orbs, one per octave-ish band of the spectrum, bass left
- * and large, treble right and small. Each orb listens ONLY to its slice: a
- * kick punches the bass orb (spring overshoot + shockwave ring), a sustained
- * low hum swells it warm and steady, hi-hats fizz the treble rims with
- * sparkle glints, vocals light the mids. No beat clock anywhere — every
+ * and large, treble right and small. The big one is the BEAT: snares
+ * punch it hardest (spring overshoot + shockwave ring), kicks less, unless the
+ * song has no snares, and soft in-between kicks only nudge it. Every other orb listens only to its slice: a sustained low
+ * hum swells it warm and steady, hi-hats fizz the treble rims with sparkle
+ * glints, vocals light the mids. No beat clock anywhere — every
  * motion is that band firing. Per-band adaptive whitening (each band judged
  * against its own recent peak) keeps quiet treble as alive as loud bass, and
  * a hum-vs-hit discriminator (envelope rise rate × band tonality) routes
@@ -228,18 +229,37 @@
       const hitBuf = Array.from({ length: N }, () => []);
       const refr = new Float32Array(N);
       let duck = 0, warm = 0, kickNow = 0, kickStrength = 0;
+      const SAME_BEAT = 0.075; // s: a kick and snare this close are one beat
+      let kickAge = 1, snareAge = 1, nudge = 0;
+      const KICK_YIELD = 0.5, BACKBEAT_T = 8; // s: how long a song counts as having snares
+      let backbeat = 0; // 0..1: does this song have snares right now
       let kickOwn = 0; // 0..1: how much a kick has taken orb 1 over right now
 
       /** Read the neutral per-band measurements and decide what they MEAN for
        *  this scene: kick→two low orbs, per-register accent ownership, punch
        *  envelopes, sidechain duck, and the dim-idle contrast display. */
       function interpret(dt, f) {
-        kickNow = ba.lowTransient > 0 ? 1 : 0;
-        kickStrength = ba.lowTransient;
+        // the big orb follows the BEAT people tap: main kicks AND snares. A
+        // kick and snare struck together report a few ms apart, so the second
+        // one is the same beat. Soft in-between kicks (< 0.4) only nudge it.
+        const kick = ba.lowTransient >= 0.4 ? ba.lowTransient : 0, snare = ba.snareTransient || 0;
+        kickAge += dt; snareAge += dt;
+        // Tapping along, people put the BIG hit on the snare and a small one on
+        // the kick. So while a song has snares, kicks step back; in a kick-only
+        // track nothing outranks them and they keep their full punch.
+        backbeat *= Math.exp(-dt / BACKBEAT_T);
+        if (snare) backbeat += (1 - backbeat) * 0.35;
+        const beat = Math.max(snareAge > SAME_BEAT ? kick * (1 - KICK_YIELD * backbeat) : 0,
+                              kickAge > SAME_BEAT || kickStrength < snare ? snare : 0);
+        if (kick) kickAge = 0;
+        if (snare) snareAge = 0;
+        nudge = !beat && snareAge > SAME_BEAT ? ba.lowTransient : 0;
+        kickNow = beat > 0 ? 1 : 0;
+        if (beat) kickStrength = beat; // (kept until the next hit)
         accentNow.fill(0); accStrength.fill(0);
         // low pair, one-way coupling: a kick (orb 0) is a broadband low thump
         // that spans sub into bass-body, so it drags orb 1 up with it — and
-        // this is the ONLY path that ever fires orb 0. A bass NOTE (orb 1) does
+        // the beat is the ONLY path that ever fires orb 0. A bass NOTE (orb 1) does
         // not imply a kick, so orb 1 can fire on its own without touching orb 0.
         refr[1] -= dt;
         if (kickNow) {
@@ -327,7 +347,7 @@
       const rings = []; // {x, y, band, age, seed}
       const ghosts = []; // outgoing kicks: {r, age, p1, p2}
       const GHOST_LIFE = 0.32, RING_ON = 0.38; // s; RING_ON ≈ one bounce of orb 0
-      let sinceKick = 9;
+      let sinceKick = 9, lastHit = 0;
       const ghostV = new Float32Array(12), ghostP1 = new Float32Array(3), ghostP2 = new Float32Array(3);
 
       // uniform staging
@@ -366,8 +386,11 @@
         // and the orb restarts small, so the second hit has room to punch
         // instead of being lost in (or cancelled by) the first one's bounce.
         sinceKick += dt;
+        // a soft kick: a small swell, no handover, ring or duck
+        if (nudge) { rv[0] += 9.0 * nudge * baseR[0]; punch[0] = Math.max(punch[0], nudge); }
         if (kickNow) {
-          if (sinceKick < RING_ON) {
+          // (a clearly smaller hit rides on top instead: it must not cut a big one short)
+          if (sinceKick < RING_ON && kickStrength > lastHit * 0.7) {
             // (nothing worth peeling off once the old boom has shrunk back)
             if (rad[0] > baseR[0] * 1.2) {
               if (ghosts.length === 3) ghosts.shift();
@@ -378,7 +401,7 @@
           }
           // a hit always pushes out: never let a shrinking bounce cancel it
           rv[0] = Math.max(0, rv[0]); rv[1] = Math.max(0, rv[1]);
-          sinceKick = 0;
+          sinceKick = 0; lastHit = kickStrength;
         }
         for (let b = 0; b < N; b++) {
           if (accentNow[b]) {
