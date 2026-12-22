@@ -2,10 +2,13 @@ import sys;sys.path.insert(0,__import__('os').path.dirname(__import__('os').path
 import net;from net import *
 torch.set_num_threads(1)
 PRE=[(-40,-20),(-20,-7),(-7,-3),(-3,0)];SETS={'early':(5,PRE+[(0,2),(2,5)]),'late':(12,PRE+[(0,3),(3,6),(6,8),(8,12)])}
+DRUMLESS=[n for n,v in json.load(open(S+'gold.json')).items() if not v['T']]
 def load2(D,bins):
     X=[];y=[];a=[];b=[]
     for f in sorted(glob.glob(S+os.environ.get('V','')+'mash/*.json')):
-        d,k,g=os.path.basename(f)[:-5].split('_');B=np.fromfile(f[:-5]+'.bin',np.float32).reshape(-1,8);C=np.vstack([np.zeros((1,8)),np.cumsum(np.vstack([np.zeros((60,8)),B]).astype(np.float64),0)])
+        d,k,g=os.path.basename(f)[:-5].split('_')
+        if g=='nodrums' or k.startswith('gtr') or k in DRUMLESS:continue # guitar clips are for the snare networks: kicks got no better with them
+        B=np.fromfile(f[:-5]+'.bin',np.float32).reshape(-1,8);C=np.vstack([np.zeros((1,8)),np.cumsum(np.vstack([np.zeros((60,8)),B]).astype(np.float64),0)])
         for h,lab,m5,m12,pk,lk in json.load(open(f)):
             if lab<0:continue
             ml=m5 if D==5 else m12;i=int(h)+59

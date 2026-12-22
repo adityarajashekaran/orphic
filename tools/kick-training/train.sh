@@ -6,9 +6,10 @@ mkdir -p Dmash Vmash Smash models; rm -f kset_early.npz kset_late.npz sn.npz mod
 V=D xargs -P $J -n 3 node mash.cjs < jobs.txt
 for i in $(seq 1 20 121); do echo $i $((i+20)); done | V=D xargs -P $J -L1 node synth.cjs
 for i in $(seq 0 20 460); do echo $i $((i+20)); done | xargs -P $J -L1 node synsn.cjs
-ls demucs/*.vocals.pcm | sed 's#.*/\(.*\)\.vocals\.pcm#-,\1,0#' | V=V xargs -P $J -n 2 node mashv.cjs
+# vocals alone, for songs that have drums (one without is already in jobs.txt whole)
+node -p 'const G=require("./gold.json");Object.keys(G).filter(n=>G[n].T.length&&fs.existsSync(`demucs/${n}.vocals.pcm`)).map(n=>`-,${n},0`).join("\n")' | V=V xargs -P $J -n 2 node mashv.cjs
 "$PY" -W ignore snare.py
 for h in $HOLDS; do echo $h; done | TAG=A LO=.8 TL=.35 xargs -P $J -I{} "$PY" -W ignore kkrob.py {} &
-for h in $HOLDS; do echo $h; done | TAG=C HID=20 SY=.15 xargs -P $J -I{} "$PY" -W ignore snfold.py {} 0 &
+for h in $HOLDS; do echo $h; done | TAG=C HID=20 SY=.15 xargs -P $J -I{} "$PY" -W ignore snfold.py {} 0,1,2 &
 wait
 "$PY" install.py new-kick-model.js

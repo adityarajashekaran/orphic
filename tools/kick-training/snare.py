@@ -38,7 +38,7 @@ def clips():
 def build(rise,floor):
     out={k:[] for k in SETS};y=[];A=[];BB=[];kind=[];tt=[];miss={}
     for a,b,d,B in clips():
-        L=levels(B);T=SN.get(a,[]) if a!='-' else [];M=MS.get(a,[]) if a!='-' else [];X=[] if a==b or b in '-x' else SN[b]+MS[b]
+        L=levels(B);T=SN.get(a,[]) if a!='-' else [];M=MS.get(a,[]) if a!='-' else [];X=[] if a==b or b in '-x' else SN.get(b,[])+MS.get(b,[])
         c=nominate(B,L,lambda t:near(T,t,.025,.045),rise,floor);C=np.vstack([np.zeros((1,8)),np.cumsum(B.astype(np.float64),0)])
         if a==b:miss[a]=[t for t in T if not any(i*HOP>t-.025 and i*HOP<t+.045 for i in c)]
         for i in c:

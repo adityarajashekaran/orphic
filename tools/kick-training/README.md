@@ -30,6 +30,8 @@ Demucs downloads its model (84 MB) the first time it runs.
 4. Update the labels and training mixes: `node gold.cjs && node audit.cjs && node jobs.cjs`
 5. Train: `./train.sh`. This writes `new-kick-model.js` and leaves ORPHIC alone.
 
+A song with no drums is useful too: it teaches what isn't a drum. Tap nothing and mark it finished.
+
 Without step 3 the song still works, with labels from the separated drums. Check those by ear: they can be wrong.
 
 ## Before replacing the model
@@ -45,6 +47,7 @@ node quiet.cjs new
 - `tapscore.cjs`: the model against your taps, on every finished song. `now` is the model ORPHIC uses. `V=1` lists each miss.
 - `sumlive.cjs`: share caught, and false hits, at normal volume, with volume and tone changed, and after a louder section.
 - `quiet.cjs`: false hits where there are no drums, plus the test suite.
+- `drumless.cjs`: false hits on your songs with the drums taken out, and on made-up guitar the model never trains on.
 - `beat.cjs`: what band choir's big orb does on every song, with the model ORPHIC uses now.
 
 Compare with the current model, not only with the labels. Good scores on songs it trained on prove little, so also run `HOLDS="none <name>" ./train.sh` and `node uh.cjs <name>`, which score a song the model never heard.
@@ -57,7 +60,10 @@ Each looked better on the tapped songs and was worse or no better on songs held 
 
 - Nominating snares from 2.5-12 kHz instead of 400 Hz-6 kHz: 125 of 163 unheard snares, down from 134.
 - Counting hand-tapped songs three times as much.
-- Averaging several trained networks.
+- Averaging several kick networks.
+- Training the kick networks on guitar: fewer false nudges, but more false kicks on bass alone and slightly fewer real ones.
+
+The snare networks are the average of three runs. That is for steadiness: one single run missed every snare that played alone.
 
 ## Files
 
@@ -67,6 +73,7 @@ Each looked better on the tapped songs and was worse or no better on songs held 
 | `gold.cjs`, `audit.cjs`, `taps.cjs` | turn attacks and taps into labels |
 | `jobs.cjs`, `jobs.txt` | which songs' drums are mixed over which backing |
 | `mash.cjs`, `mashv.cjs`, `synth.cjs`, `synsn.cjs` | make the training clips |
+| `../guitar.cjs` | makes strummed and picked guitar with no drums, for training and tests |
 | `inst-engine.js` | an older detector, changed to log what it hears. Training reads its band levels |
 | `net.py`, `final2.py`, `kkrob.py` | train the kick networks |
 | `snare.py`, `snfold.py` | train the snare networks |
