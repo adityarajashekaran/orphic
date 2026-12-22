@@ -34,7 +34,7 @@ It has 8 log-spaced bands, edges `30 / 90 / 180 / 350 / 700 / 1400 / 3000 / 6000
 
 The engine makes **no** visual decisions: no accents, ownership, ducking or display curves. Those live in the scenes and in the helpers below.
 
-For tension before a drop use `hold`, not `trend`: most songs announce a drop by dropping almost everything out, not by getting louder. Band choir shows both `hold` and `drop` in use.
+For tension before a drop use `hold`, not `trend`: most songs announce a drop by dropping almost everything out, not by getting louder. Band choir shows `hold` in use. Don't build on `drop` yet: by ear it fires at the wrong moments.
 
 ### Drawing helpers (`js/scene-utils.js`)
 

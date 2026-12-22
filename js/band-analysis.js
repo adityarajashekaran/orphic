@@ -21,7 +21,9 @@
  *                   it touched in the same frame. 10-35 ms (band-onsets.js)
  *   attack          the same for the upper bands together: anything crisp
  *   noteOnset[12]   which pitch classes were struck, C = 0 (band-notes.js)
- *   drop            the song just came back in full after thinning out
+ *   drop            the song just came back in full after thinning out. NOT RELIABLE:
+ *                   by ear it fires at the wrong moments, so no scene acts on it. Use
+ *                   hold, whose release marks the same moment
  *   wake            jumps to 1 when sound returns after a rest, then fades
  * LEVELS: how things are now. Smooth, 0..1.
  *   env[b]          how active a band is against its own last few seconds: 0.5 is
