@@ -26,12 +26,13 @@ Every removed scene is still in git. Take its file name and removal commit from 
 3. Run `npm run test:smoke`, which loads every scene.
 
 Use this rather than `git revert`, which can hit conflicts once `index.html` has changed.
-All six scenes below were restored this way on 2026-12-23, and all six ran.
+All seven scenes below were restored this way on 2026-12-23, and all seven ran.
 
 ## Removed scenes
 
 | Removed | Scene | File | Commit | Why |
 |---|---|---|---|---|
+| 2026-12-23 | hyperdrive · neon tunnel (the original) | `js/scene-hyperdrive.js` | `7085b85` | Replaced by night flight. Its surge of speed was the best thing about it, and night flight kept that. But its rings followed a guessed beat and arrived late, and loudness moved everything at once. |
 | 2026-12-23 | chladni resonance · cymatics (the original) | `js/scene-chladni-resonance.js` | `34380f9` | Replaced by strings and powder. It was bold and simple, but its treble patterns barely moved and its shapes were random, not tied to the chords. |
 | 2026-12-23 | chladni resonance II · singing sand | `js/scene-chladni-sand.js` | `f90c2c5` | Lost to version III in a side-by-side. Cleaner and more about light, where III is more physical. |
 | 2026-06-11 | oscillating tissue · bioelectric | `js/scene-bioelectric.js` | `b47669f` | One of five experimental scenes. Only sync swarm made the cut. No fuller reason was written down. |
@@ -43,6 +44,15 @@ Singing sand had two earlier versions: `5b88780` (the first) and `724d99a` (ring
 the coloured floor). To get one, use that commit without the `^` in step 1.
 
 ## Other decisions
+
+**2026-12-23: in hyperdrive, draw the strokes and not the level.** The lanes used to show
+how loud each band was. In busy music that lit them almost all the time, so nothing could
+be seen to move. Each strike now sends its own packet of light, with dark behind it. Any
+scene that shows sound travelling needs those gaps.
+
+**2026-12-23: hyperdrive's speed surges with the beat.** The first version of night flight
+smoothed the speed to keep it calm, and it lost the thrill of the original. Speed is also
+measured in widths of the tunnel, because a wider tunnel makes the same speed feel slower.
 
 **2026-12-23: chladni resonance reacts through sand, lines and light, not by bumping.** A
 version where the whole plate punched on every beat scored best when we measured how hard
