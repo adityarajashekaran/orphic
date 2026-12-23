@@ -1,4 +1,4 @@
-/* ORPHIC scene — CYMATICS III · strings and powder
+/* ORPHIC scene — CHLADNI RESONANCE · strings and powder
  * A dark metal plate, a third of a million grains, and the song playing it.
  *
  * A real Chladni plate throws sand off wherever it moves, until the grains lie
@@ -343,7 +343,7 @@
   const mix = (a, b, x) => a + (b - a) * x;
 
   M.registerScene({
-    name: 'chladni resonance III · strings and powder',
+    name: 'chladni resonance · strings and powder',
     modes: ['music', 'speech'],
     create(glc) {
       const gl = glc.gl;
