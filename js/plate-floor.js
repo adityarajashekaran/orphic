@@ -1,4 +1,4 @@
-/* ORPHIC — light from under the plate, for the chladni scenes
+/* ORPHIC — light from under the plate, for chladni resonance III
  * The figure cuts the plate into cells; each is a pane of glass lit from below, like a
  * quiet disco floor. It belongs to the mids and highs (bands 2-7), which have less body
  * than the bass and need more room: a voice swells large warm panes, a hat flicks small
