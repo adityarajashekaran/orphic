@@ -45,6 +45,21 @@ the coloured floor). To get one, use that commit without the `^` in step 1.
 
 ## Other decisions
 
+**2026-12-23: first light builds its galaxy instead of lighting one up.** It started as a new
+star river and became its own scene, so star river is unchanged. Earlier versions are in git:
+`2ac9796` (lots going on, with past songs as galaxies in the sky), `62c768c` (one sea, one
+voice), `b02fdd7` (arms drawn beforehand and lit by the music) and `dee997f` (the first one
+the song builds). What we learned on the way:
+
+- Each sound does one thing, in one place. The first version was lively, but nobody could
+  tell what was doing what.
+- The stars themselves have to move. Light sliding along fixed stars looked like a waving
+  cut-out.
+- It must never need to hear a song end. People skip, pause and play mixes with no gaps.
+- A missing low end is not a quiet passage. A treble riff before a drop is often the most
+  exciting part.
+- Close shots give energy and wide ones give shape, so the camera alternates.
+
 **2026-12-23: in hyperdrive, draw the strokes and not the level.** The lanes used to show
 how loud each band was. In busy music that lit them almost all the time, so nothing could
 be seen to move. Each strike now sends its own packet of light, with dark behind it. Any
