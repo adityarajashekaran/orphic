@@ -26,12 +26,14 @@ Every removed scene is still in git. Take its file name and removal commit from 
 3. Run `npm run test:smoke`, which loads every scene.
 
 Use this rather than `git revert`, which can hit conflicts once `index.html` has changed.
-All seven scenes below were restored this way on 2026-12-23, and all seven ran.
+The scenes below were all run again from git on 2026-12-23, and all of them worked.
 
 ## Removed scenes
 
 | Removed | Scene | File | Commit | Why |
 |---|---|---|---|---|
+| 2026-12-23 | murmuration · dusk flock (the original) | `js/scene-murmuration.js` | `4482e87` | Replaced by the flock over black water. It looked flat and far away, it lurched on guessed beats, and hardly any beats could be seen. |
+| 2026-12-23 | murmuration II · in silence, and II · from the hillside | `js/scene-murmuration-dusk.js` | `4482e87` | One file with both. It looked the most like real birds, but the music had to push the flock to be seen, and that looked unnatural. |
 | 2026-12-23 | hyperdrive · neon tunnel (the original) | `js/scene-hyperdrive.js` | `7085b85` | Replaced by night flight. Its surge of speed was the best thing about it, and night flight kept that. But its rings followed a guessed beat and arrived late, and loudness moved everything at once. |
 | 2026-12-23 | chladni resonance · cymatics (the original) | `js/scene-chladni-resonance.js` | `34380f9` | Replaced by strings and powder. It was bold and simple, but its treble patterns barely moved and its shapes were random, not tied to the chords. |
 | 2026-12-23 | chladni resonance II · singing sand | `js/scene-chladni-sand.js` | `f90c2c5` | Lost to version III in a side-by-side. Cleaner and more about light, where III is more physical. |
@@ -43,7 +45,22 @@ All seven scenes below were restored this way on 2026-12-23, and all seven ran.
 Singing sand had two earlier versions: `5b88780` (the first) and `724d99a` (rings, before
 the coloured floor). To get one, use that commit without the `^` in step 1.
 
+The black water flock had several versions, all in `js/scene-murmuration-night.js`: `9f28724`
+(one constant tornado), `263e645` (free birds), `866ac95` (formations and a staged camera),
+`6db1feb` (one colour per group), `cf6adfc` and `b3541ad` (one body, grey at rest). We went back
+to `866ac95`, which had the best colour and energy.
+
 ## Other decisions
+
+**2026-12-23: in murmuration, the music lights the birds and doesn't push them.** Pushing them
+hard enough to show a beat stopped it looking like a flock. What we learned on the way:
+
+- One colour per group made each sound easy to follow, but it looked like a flag, and it lost
+  the energy of colours crossing.
+- Colour that stays on for as long as a note is held leaves nothing for the next note to do.
+- Close up, a shape that jumps in size on a beat looks like a camera that jerks. Beats may race
+  the birds round a shape, but its size and its centre only change slowly.
+- The camera moves by itself and lets the birds cross the frame. Tied to the flock, it shook.
 
 **2026-12-23: first light builds its galaxy instead of lighting one up.** It started as a new
 star river and became its own scene, so star river is unchanged. Earlier versions are in git:
