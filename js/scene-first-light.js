@@ -22,7 +22,11 @@
  *     with bright knots travelling along it. Here each phrase is a knot, and the beam bends
  *     with the melody, so the last few words stand written in the sky.
  *
- *   The disc has the cool colours, the heart and its voice the warm ones.
+ *   COLOUR is which light you see it in. A telescope that catches infrared shows a galaxy
+ *   in copper, one tuned to hydrogen in crimson, to oxygen in jade. Here the music chooses:
+ *   major or minor, bright or dark, calm or driving. When the song turns a corner the new
+ *   light rolls out from the heart and repaints the galaxy as it goes. In each of them the
+ *   disc is one family and the voice stands against it.
  *   THE CAMERA flies, in long moves that never cut: skimming an arm, diving past the core,
  *   under the jet looking up, out along the rim, high over it all. The passage decides which
  *   ones and how fast, and a new move sets off on a beat. HOLDING BACK draws the arms in a
@@ -48,7 +52,8 @@
   const KICK = 0, SNARE = 1, NOTE = 2;
 
   const GLSL_SPACE = `
-  uniform float uWind, uSpin, uWave[${WAVES * 4}], uKey, uHead, uOut, uFall, uTime, uDrift, uAlight, uCalm, uBeat;
+  uniform float uWind, uSpin, uWave[${WAVES * 4}], uKey, uHead, uOut, uFall, uTime, uDrift, uAlight, uCalm, uBeat, uFront;
+  uniform vec4 uInk[24];                       // the light it was seen in, and the light it is seen in now
   uniform vec3 uEye, uAhead, uRight, uUp;
   uniform float uZoom, uAspect;
   uniform sampler2D uSound, uMap;
@@ -88,20 +93,20 @@
   // how brightly the galaxy itself burns at r: the light spreads outwards with the song's energy
   float alight(float r) { return smoothstep(uAlight + 0.10, uAlight - 0.34, r) * (1.0 - 0.42 * uBeat); } // (a beat makes room for itself)
   float tri(float h) { return abs(fract(h) * 2.0 - 1.0); }
-  vec3 gold(float r) { return mix(vec3(1.0, 0.86, 0.66), vec3(1.0, 0.58, 0.32), smoothstep(0.02, 0.22, r)); } // old stars
-  // the disc: aqua, azure or orchid with the chord. Thin matter is deep and dark, thick matter pearl
-  vec3 cool(float h, float much) {
-    float t = tri(h) * 2.0;
-    vec3 body = t < 1.0 ? mix(vec3(0.16, 0.60, 0.80), vec3(0.20, 0.42, 1.00), t) : mix(vec3(0.20, 0.42, 1.00), vec3(0.62, 0.30, 0.92), t - 1.0);
-    vec3 low = t < 1.0 ? mix(vec3(0.04, 0.17, 0.36), vec3(0.08, 0.11, 0.46), t) : mix(vec3(0.08, 0.11, 0.46), vec3(0.23, 0.07, 0.40), t - 1.0);
-    vec3 c = mix(low, body, smoothstep(0.0, 0.55, much));
-    return mix(c, vec3(0.80, 0.89, 1.0), 0.72 * smoothstep(0.45, 1.5, much));
+  const int LOW = 0, BODY = 2, PEARL = 4, CORE = 5, EMBER = 6, BLUSH = 7, CRADLE = 8, RIM = 9, JET = 10, NIGHT = 11;
+  vec3 ink(int i, float r) { return mix(uInk[12 + i].rgb, uInk[i].rgb, smoothstep(uFront - 0.10, uFront + 0.05, r)); } // the new light has got as far as uFront
+  vec3 gold(float r, float at) { return mix(ink(CORE, at), ink(EMBER, at), smoothstep(0.02, 0.22, r)); } // old stars
+  // the disc, in two hues: one for what the kicks built and one for the snares, leaning a
+  // little with the chord. Thin matter is deep and dark, thick matter pearl
+  vec3 cool(float snares, float much, float r) {
+    float t = clamp(1.15 * snares + 0.28 * tri(uKey) + 0.30 * smoothstep(0.45, 1.05, r) - 0.12, 0.0, 1.0);
+    vec3 c = mix(mix(ink(LOW, r), ink(LOW + 1, r), t), mix(ink(BODY, r), ink(BODY + 1, r), t), smoothstep(0.0, 0.55, much));
+    return mix(c, ink(PEARL, r), 0.72 * smoothstep(0.45, 1.5, much));
   }
-  vec3 cool(float h) { return cool(h, 0.6); }
-  // from the heart outwards: cream, gold, a blush of rose, and then the arms
+  // from the heart outwards: the core, a blush, and then the arms
   vec3 warmed(vec3 c, float r, float mass) {
-    c = mix(c, vec3(1.0, 0.56, 0.50), 0.42 * exp(-pow((r - 0.23 * mass) / 0.10, 2.0)));
-    return mix(c, gold(r * 0.7), 0.90 * exp(-pow(r / (0.155 * mass), 2.0)));
+    c = mix(c, ink(BLUSH, r), 0.42 * exp(-pow((r - 0.23 * mass) / 0.10, 2.0)));
+    return mix(c, gold(r * 0.7, r), 0.90 * exp(-pow(r / (0.155 * mass), 2.0)));
   }
   float soft3(vec2 p) { return (vnoise(p) * 0.55 + vnoise(p * 2.1 + 5.0) * 0.30 + vnoise(p * 4.3 + 11.0) * 0.15); }
   // dust: dark threads drawn out along the arms. 1 where it is clear
@@ -116,7 +121,7 @@
   }
   // clouds where stars are being born, pink, strung along the thickest parts
   float cradle(vec2 q, float dense) { float n = clamp((vnoise(q * 19.0 + 3.0) * 0.62 + vnoise(q * 41.0 + 17.0) * 0.38 - 0.52) / 0.34, 0.0, 1.0); return n * n * smoothstep(0.30, 1.10, dense); }
-  vec3 warm(float h) { return mix(hsv(fract(0.97 + 0.12 * tri(h)), 0.62, 1.0), vec3(1.0, 0.90, 0.78), 0.35); } // the voice: rose to gold
+  vec3 sings(float z) { return ink(JET, z * 0.9); } // the voice stands against the disc
   vec4 seen(vec3 p) {
     vec3 v = p - uEye;
     return vec4(dot(v, uRight) * uZoom / uAspect, dot(v, uUp) * uZoom, 0.0, dot(v, uAhead));
@@ -170,7 +175,7 @@
       float below = id % 4 == 0 ? 1.0 : 0.0;     // from inside, the disc hides that one
       p.z *= 1.0 - 2.0 * below;
       float knot = sung * sung * (0.45 + 0.55 * smoothstep(0.9, 0.0, w));
-      put(p, mix(warm(uKey), vec3(1.0, 0.96, 0.90), 0.45 * exp(-w * w * 4.0)) * knot * 1.35 * (1.0 - below * inside) * smoothstep(1.25, 0.70, z), g.y, step(0.993, g.y));
+      put(p, mix(sings(z), vec3(1.0, 0.97, 0.93), 0.40 * exp(-w * w * 4.0)) * knot * 1.35 * (1.0 - below * inside) * smoothstep(1.25, 0.70, z), g.y, step(0.993, g.y));
       return;
     }
 
@@ -182,7 +187,7 @@
       float near = dot(normalize(p + 1e-5), -uAhead);              // the side facing you is the brighter
       float lit = (0.30 + 0.30 * exp(-far * 5.0)) * (0.14 + 0.86 * smoothstep(-0.8, 0.9, near)) * (0.60 + 0.40 * uMass + 0.8 * uBeat * exp(-far * 2.0));
       lit *= 0.45 + 0.55 * smoothstep(0.0, 0.035, abs(p.z)); // dust in the plane of the disc cuts across it
-      put(p, mix(vec3(1.0, 0.93, 0.80), gold(0.03 + 0.20 * far), smoothstep(0.0, 0.30, far)) * lit, g.x, step(0.985, g.y));
+      put(p, mix(mix(ink(CORE, a), vec3(1.0), 0.35), gold(0.03 + 0.20 * far, a), smoothstep(0.0, 0.30, far)) * lit, g.x, step(0.985, g.y));
       return;
     }
 
@@ -211,14 +216,16 @@
     lit *= mix(1.0, mix(0.50, 1.0, smoothstep(1.55, 0.65, dot(vec3(p, z) - uEye, uAhead))), inside); // the far side is seen edge on, and piles up
     float open = clear(q, home), pink = cradle(q, dense);
     lit *= mix(0.30, 1.0, open) * (0.60 + 0.80 * g.y * g.y);
-    vec3 col = cool(uKey + 0.12 * r + (0.16 * m.y - 0.05 * m.x) / (dense + 0.05), 0.10 + 0.75 * here + 0.55 * h.y * h.y + 0.5 * ring.x);
-    col = mix(col, vec3(0.86, 0.91, 1.0), 0.30 * m.z / (dense + 0.10));
+    vec3 col = cool(m.y / (m.x + m.y + 0.6 * m.z + 0.04), 0.10 + 0.75 * here + 0.55 * h.y * h.y + 0.5 * ring.x, r);
+    col = mix(col, ink(PEARL, r), 0.30 * m.z / (dense + 0.10));
     col = warmed(col, r, uMass);
-    col = mix(col, vec3(1.0, 0.36, 0.44), min(1.0, pink * 1.6) * step(0.45, g.y));
+    col = mix(col, ink(CRADLE, r), min(1.0, pink * 1.6) * step(0.45, g.y));
     lit *= 1.0 + 1.2 * pink;
-    col = mix(col, vec3(1.0, 0.66, 0.42), 0.55 * step(0.90, fract(g.x * 71.0)) * (1.0 - pink)); // here and there an old one
-    col = mix(col, vec3(0.94, 0.97, 1.0), clamp(0.30 * m.w + 0.20 * ring.x + 0.5 * thrown, 0.0, 0.7));
-    col = mix(col, mix(col, vec3(0.52, 0.30, 0.90), 0.5), smoothstep(0.55, 1.1, r));
+    col = mix(col, ink(EMBER, r), 0.55 * step(0.90, fract(g.x * 71.0)) * (1.0 - pink)); // here and there an old one
+    col = mix(col, mix(ink(PEARL, r), vec3(1.0), 0.4), clamp(0.30 * m.w + 0.20 * ring.x + 0.5 * thrown, 0.0, 0.7));
+    col = mix(col, mix(col, ink(RIM, r), 0.6), smoothstep(0.50, 1.05, r));
+    float turning = exp(-pow((r - uFront) / 0.05, 2.0)); // where the new light has just arrived
+    col = mix(col, vec3(1.0), 0.35 * turning); lit *= 1.0 + 1.6 * turning;
     put(vec3(p, z), col * lit * (1.0 + 1.1 * empty) * mix(1.0, 1.25, uOut), h.y, step(0.994, e.y) * min(1.0, here * 2.0));
   }`;
 
@@ -261,8 +268,8 @@
     gl_Position = vec4(p / vec2(uAspect, 1.0), 0.0, 1.0);
     vAt = c * 2.0 - 1.0;
     float r = 0.03 + far * clamp(u, 0.0, 1.0);
-    vec3 col = mix(cool(uKey + 0.16 * r + (snare ? 0.20 : -0.06)), vec3(0.95, 0.98, 1.0), (note ? 0.85 : 0.50) * (1.0 - 0.6 * min(u, 1.0)));
-    col = mix(vec3(1.0, 0.86, 0.62), col, smoothstep(0.03, 0.22, r));   // it leaves the heart still hot
+    vec3 col = mix(cool(snare ? 0.9 : note ? 0.4 : 0.0, 0.7, r), mix(ink(PEARL, r), vec3(1.0), 0.45), (note ? 0.85 : 0.45) * (1.0 - 0.6 * min(u, 1.0)));
+    col = mix(ink(CORE, r), col, smoothstep(0.03, 0.22, r));   // it leaves the heart still hot
     float lit = run.z * mix(0.22, 1.0, smoothstep(0.03, 0.20, r)) * (note ? 1.7 + 1.6 * loft : 1.35) * smoothstep(0.0, 0.05, u) * (1.0 - smoothstep(0.92, 1.25, u)); // and goes out as it sinks in
     vCol = col * lit * (0.5 + 0.9 * e.x) / clamp(length(pa - pb) / (size * 5.0), 1.0, 2.6) * smoothstep(0.03, 0.10, a.w);
   }`;
@@ -314,7 +321,7 @@
   void main() {
     vec2 s = (vUV * 2.0 - 1.0) * vec2(uAspect, 1.0) / uZoom;
     vec3 ray = normalize(uAhead + uRight * s.x + uUp * s.y);
-    vec3 col = mix(vec3(0.010, 0.013, 0.034), vec3(0.002, 0.003, 0.010), smoothstep(-0.05, 0.55, ray.z));
+    vec3 col = ink(NIGHT, 1.3) * mix(1.0, 0.22, smoothstep(-0.05, 0.60, ray.z));
     float t = (uFloor - uEye.z) / ray.z;
     if (t > 0.0) {
       vec2 p = (uEye + ray * t).xy / breath();
@@ -329,12 +336,13 @@
       float cloud = 0.30 + 0.95 * smoothstep(0.28, 0.78, puff * 0.6 + curl * 0.5), open = clear(bent, rr), pink = cradle(bent, dense);
       float body = dense * smoothstep(0.05, 0.95, dense) * cloud, edge = smoothstep(1.25, 0.60, r) * close, crest = clamp((bass(r) - 0.32) * 1.7, 0.0, 1.0);
       float strong = 0.095 + 0.27 * alight(r) + 0.24 * crest * crest + 0.62 * rings(r).x;
-      vec3 sea = cool(uKey + 0.12 * r + (0.16 * m.y - 0.05 * m.x) / (dense + 0.05), body * 0.62 + 0.30 * rings(r).x);
+      vec3 sea = cool(m.y / (m.x + m.y + 0.6 * m.z + 0.04), body * 0.62 + 0.30 * rings(r).x, r);
       sea = warmed(sea, r, uMass);
-      sea = mix(sea, vec3(0.42, 0.22, 0.80), 0.45 * smoothstep(0.55, 1.1, r));
+      sea = mix(sea, ink(RIM, r), 0.55 * smoothstep(0.50, 1.05, r));
       col += sea * edge * body * strong * open * mix(1.0, 2.1, uOut);
-      col += mix(vec3(1.0, 0.24, 0.42), vec3(1.0, 0.70, 0.66), pink) * edge * pink * (0.16 + 0.70 * strong) * (0.4 + 0.8 * curl) * mix(0.4, 1.0, open);
-      vec3 veil = mix(vec3(0.95, 0.62, 0.46), cool(uKey + 0.1, 0.34), smoothstep(0.03, 0.30, r));
+      col += mix(ink(CRADLE, r), mix(ink(CRADLE, r), vec3(1.0), 0.55), pink) * edge * pink * (0.16 + 0.70 * strong) * (0.4 + 0.8 * curl) * mix(0.4, 1.0, open);
+      vec3 veil = mix(ink(EMBER, r), cool(0.35, 0.34, r), smoothstep(0.03, 0.30, r));
+      col += mix(ink(PEARL, r), vec3(1.0), 0.3) * edge * exp(-pow((r - uFront) / 0.045, 2.0)) * (0.05 + 0.5 * body);
       col += veil * edge * (0.022 + 0.055 * uMass * exp(-r * 3.0)) * (0.55 + 0.6 * puff) * mix(0.55, 1.0, open) * mix(1.0, 1.9, uOut); // light between the arms
       col += sea * edge * (0.07 * rings(r).x + 0.05 * m.w);
     }
@@ -349,13 +357,13 @@
       vec3 o = uEye - vec3(normalize(uRight.xy) * bow, along), gap = o - ray * dot(o, ray);
       float sung = heard(2.0, along / 0.72), wide = 0.012 + 0.050 * along;
       float d2 = dot(gap, gap) / (wide * wide);
-      col += (mix(warm(uKey), vec3(1.0, 0.95, 0.88), exp(-d2 * 3.0)) * (0.34 * exp(-d2 * 2.2) + 0.075 * exp(-sqrt(d2) * 0.9))) * sung * sung * smoothstep(1.25, 0.6, along);
+      col += (mix(sings(along), vec3(1.0, 0.97, 0.93), 0.8 * exp(-d2 * 3.0)) * (0.34 * exp(-d2 * 2.2) + 0.075 * exp(-sqrt(d2) * 0.9))) * sung * sung * smoothstep(1.25, 0.6, along);
     }
     vec4 h = seen(vec3(0.0));
     if (h.w > 0.0) {
       vec2 d = (vUV * 2.0 - 1.0 - h.xy / h.w) * vec2(uAspect, 1.0) * h.w / uZoom;
       float r = length(d);
-      col += mix(gold(0.02), vec3(1.0, 0.95, 0.90), 0.55) * (exp(-r * r * 12000.0) * 0.8 + exp(-r * 24.0) * 0.13 * uMass + exp(-r * 7.5) * 0.08 * uMass) * uHeart;
+      col += mix(ink(CORE, r), vec3(1.0, 0.97, 0.94), 0.45) * (exp(-r * r * 12000.0) * 0.8 + exp(-r * 24.0) * 0.13 * uMass + exp(-r * 7.5) * 0.08 * uMass) * uHeart;
     }
     fragColor = vec4(col, 1.0);
   }`;
@@ -386,11 +394,33 @@
     col *= 1.0 - d * d * 0.62;
     // highlights turn pale and creamy instead of burning out, and keep their hue on the way
     float top = max(col.r, max(col.g, col.b)) + 1e-5;
-    vec3 hue = mix(col / top, vec3(1.0, 0.985, 0.96), 0.80 * smoothstep(0.75, 3.6, top));
+    vec3 hue = mix(col / top, vec3(1.0, 0.99, 0.975), 0.74 * smoothstep(0.85, 3.8, top));
     col = hue * (1.0 - exp(-top * 1.45));
     col = mix(col, col * col * (3.0 - 2.0 * col), 0.30);
     fragColor = vec4(col + (hash12(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
   }`;
+
+  // THE LIGHTS. In order: shadow and body of the arms, each at two ends of its range; their
+  // brightest; core, and its outskirts; the blush round it; the clouds where stars are born;
+  // the rim; the voice; the night. `mood`: how major, how bright and how driving, within
+  // the range that songs really cover
+  const rgb = hex => [parseInt(hex.slice(0, 2), 16) / 255, parseInt(hex.slice(2, 4), 16) / 255, parseInt(hex.slice(4, 6), 16) / 255];
+  const LIGHTS = [
+    // what the eye would see
+    { name: 'visible', mood: [0.62, 0.48, 0.56], ink: ['0a2050', '241258', '3a86f0', '9a5cf0', 'd4e4ff', 'ffe0ae', 'ff9c58', 'ff8f86', 'ff4d70', '7046d8', 'ff9a78', '080c1c'] },
+    // sulphur and oxygen as Hubble shows them: amber on teal
+    { name: 'hubble', mood: [0.86, 0.47, 0.60], ink: ['04323e', '3c2006', '18a0a8', 'f0982a', 'ffeccb', 'fff6e2', 'ffc870', 'f2b050', 'ffd884', '0c5f86', '8af0ff', '04101a'] },
+    // dust glowing in the infrared: rust and copper, with cold blue between, round a white core
+    { name: 'infrared', mood: [0.46, 0.34, 0.50], ink: ['3e100a', '0c2234', 'dc5626', '3f8cc0', 'ffdcb4', 'e2eeff', '9cc4ee', 'ffb48a', 'ffd45e', '7a2038', 'a4dcff', '140806'] },
+    // hydrogen: crimson and violet
+    { name: 'hydrogen', mood: [0.42, 0.48, 0.70], ink: ['400620', '240a4c', 'ea2c58', '8a3cf0', 'ffd6de', 'fff0d8', 'ffb070', 'ff8a6a', 'ffb45a', '6a18a0', '8cf4ec', '12040e'] },
+    // oxygen: jade and deep water
+    { name: 'oxygen', mood: [0.54, 0.52, 0.34], ink: ['04342a', '06264a', '1cc08e', '2f8ce0', 'e2fff0', 'fffbe0', 'f0e08a', 'c8f0a0', 'ffe48a', '1a4fa8', 'ffa8c8', '03100e'] },
+    // hot young stars in the ultraviolet: silver and ice, almost no colour, one hot accent
+    { name: 'ultraviolet', mood: [0.68, 0.66, 0.46], ink: ['1a2a42', '2c2148', '9cc0e8', 'a888ec', 'ffffff', 'f6f2ff', 'c0ccf6', 'dcd2ff', '8f5cff', '4a5cb4', 'ff6a3c', '0a0e18'] },
+    // the last sun on it: apricot over violet
+    { name: 'dusk', mood: [0.93, 0.56, 0.42], ink: ['3a120e', '260c48', 'ff8e5c', '8656f0', 'ffe8d2', 'fff2c8', 'ffc46a', 'ff9a86', 'ffe08a', '4a2cb0', '7cf0dc', '12081a'] },
+  ].map(l => ({ ...l, flat: l.ink.flatMap(h => [...rgb(h).map(v => v * v * 0.35 + v * 0.65), 1]) }));
 
   const ease = (dt, t) => 1 - Math.exp(-dt / t), mix = (a, b, x) => a + (b - a) * x;
   const clamp01 = x => Math.min(1, Math.max(0, x)), smooth = x => x * x * (3 - 2 * x);
@@ -430,6 +460,42 @@
       let still = 0, clock = 0, now = 0;        // the song's own clock stops in silence
       let spin = 0, wind = 4.2, drift = 0, key = 0.6, seaKey = 0.6, tune = 0.5, sung = 0, bass = 0, haze = 0;
       let kicks = 0, snares = 0, heart = 0.3, level = 0, energy = 0, above = 0, mass = 0.35, orbit = 0, fat = 0.7;
+      // major or minor: how well the notes of the last while fit each kind of scale
+      const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+      const notes = new Float32Array(12), feel = [0.5, 0.5, 0.5], inks = new Float32Array(96);
+      let light = Math.floor(Math.random() * LIGHTS.length), before = light, worn = [], front = 2, lightAge = 0, liftSeen = 0.5, chosen = false;
+      function modeOf() {
+        let best = [-9, -9];
+        [MAJOR, MINOR].forEach((shape, m) => {
+          const mean = shape.reduce((a, b) => a + b) / 12, mine = notes.reduce((a, b) => a + b) / 12;
+          for (let root = 0; root < 12; root++) {
+            let ab = 0, aa = 0, bb = 0;
+            for (let k = 0; k < 12; k++) { const x = shape[k] - mean, y = notes[(k + root) % 12] - mine; ab += x * y; aa += x * x; bb += y * y; }
+            best[m] = Math.max(best[m], ab / Math.sqrt(aa * bb + 1e-9));
+          }
+        });
+        return clamp01(0.5 + 2.2 * (best[0] - best[1]));
+      }
+      /** Which light the galaxy is seen in. It changes where the song turns a corner, on a
+       *  beat, to whichever suits the music best of those not seen lately. */
+      function seeIn(dt, ba) {
+        lightAge += dt; front += dt * 0.62;
+        for (let k = 0; k < 12; k++) notes[k] += (ba.chroma[k] - notes[k]) * ease(dt, 9) * clamp01(ba.tone * 2);
+        const now_ = [modeOf(), clamp01((ba.bright - 0.12) / 0.42), clamp01(0.55 * energy + 0.45 * ba.busy)];
+        for (let i = 0; i < 3; i++) feel[i] += (now_[i] - feel[i]) * ease(dt, 6);
+        const corner = tension.drop > 0 || Math.abs(ba.lift - liftSeen) > 0.38 && hits.now.hit > 0.4 || still > 1.5;
+        const due = !chosen ? now > 14 && hits.now.hit > 0.4 || now > 20 : corner ? lightAge > 22 : lightAge > 70 && hits.now.hit > 0.4 || lightAge > 90;
+        if (!due) return;
+        let best = -1, top = -9;
+        LIGHTS.forEach((l, i) => {
+          if (worn.includes(i) || i === light) return;
+          const fits = Math.random() * 0.12 - Math.hypot(l.mood[0] - feel[0], (l.mood[1] - feel[1]) * 1.6, (l.mood[2] - feel[2]) * 1.1);
+          if (fits > top) { top = fits; best = i; }
+        });
+        before = light; light = best; worn = [light, before, ...worn].slice(0, 3);
+        front = 0; lightAge = 0; liftSeen = ba.lift; chosen = true;
+      }
+
       let lead = 0, arms = 2, folds = 0, wander = 0, spark = 0;
       let grown = 0, lift = 0.3, tight = 0, reachOut = 0.2, calm = 1, pulse = 0;
 
@@ -616,8 +682,9 @@
       }
 
       function set(prog) {
+        inks.set(LIGHTS[before].flat); inks.set(LIGHTS[light].flat, 48);
         return prog.use().f('uWind', wind).f('uSpin', spin).f('uMass', mass).f('uOrbit', orbit).f('uFat', fat).f('uKey', seaKey).fv('uWave', waveData).f('uHead', col + due + 0.5)
-          .f('uOut', smooth(out)).f('uFall', fall).f('uTime', clock).f('uDrift', drift).f('uAlight', reachOut).f('uCalm', calm).f('uBeat', pulse)
+          .f('uOut', smooth(out)).f('uFall', fall).f('uTime', clock).f('uDrift', drift).f('uAlight', reachOut).f('uCalm', calm).f('uBeat', pulse).f('uFront', front).f4v('uInk', inks)
           .v3('uEye', ...eye).v3('uAhead', ...ahead).v3('uRight', ...right).v3('uUp', ...up)
           .f('uZoom', zoom).f('uAspect', glc.width / glc.height).f('uPx', Math.max(1, glc.height / 900) * 1.45).tex('uSound', soundTex, 3).tex('uMap', map.read.tex, 4);
       }
@@ -693,6 +760,7 @@
           waveData.fill(0);
           for (let i = 0; i < WAVES; i++) waveData[i * 4 + 3] = 1;
           waves.forEach((w, i) => waveData.set([w.r, w.power, w.spray, w.speed], i * 4));
+          seeIn(dt, ba);
           look(dt, ba);
         },
         render(target) {
