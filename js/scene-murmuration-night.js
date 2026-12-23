@@ -63,7 +63,7 @@
   uniform vec3 uRight, uUp, uFwd, uEye;
   uniform float uBeat, uNote, uLane;
   uniform vec3 uInk[6];             // low, middle and high notes; the beat; its answer; the body at rest
-  uniform float uAspect, uPx, uZoom, uRadius, uTurn, uTime, uLoose, uRest, uSwell, uSpark, uFlip, uGain, uRound;
+  uniform float uAspect, uPx, uZoom, uRadius, uTurn, uTime, uLoose, uRest, uSwell, uSpark, uFlip, uGain, uRound, uCrisp;
   flat out vec4 vBird;
   flat out vec3 vLight;
   ${NOISE3}
@@ -100,7 +100,7 @@
     vec3 c = vec3(s * 3.6 - uTurn * 0.10 + float(k) * 5.0, q * 0.7);
     vec3 big = swirl(c + vec3(0.0, 0.0, uTurn * 0.15)), small = swirl(c * vec3(2.4, 2.1, 2.1) + vec3(9.0 - uTurn * 0.12, uTurn * 0.19, 4.0));
     p += uRadius * girth * uLoose * (big * vec3(0.95, 0.75, 0.95) + small * 0.24);
-    p += (g + h.zxy + e - 1.5) * uRadius * girth * mix(0.10, 0.42, s * s);
+    p += (g + h.zxy + e - 1.5) * uRadius * girth * mix(0.10, 0.42, s * s) * (1.0 - 0.6 * uCrisp); // (a tornado's rings have edges)
 
     // ---- light: which birds are turning, and what they turned for ----
     float face = 0.5 + 0.5 * sin(6.0 * swirl(c * 1.3 + vec3(uTurn * 0.2, 7.0, 1.0)).y + 2.0 * roll); // bright side to you, or not
@@ -279,11 +279,11 @@
       // so a shape gathers, wobbles, loses a group for a moment, and falls apart the way it came
       const breathe = () => 1 + 0.16 * (lilt.x - 0.4); // (never straight from a beat: close up, a shape that jumps looks like a camera that jumps)
       const FORMS = [
-        { name: 'funnel', pace: 0.12, length: 9.5, girth: 1, place(k, b, dt) { // stands on the water, faster at the foot
-          // each group corkscrews up and down a little as it goes round, so the rings run into each other and make a wall
-          const l = clamp01((k + 0.42 * Math.sin(0.55 * b.spin + k)) / (STREAMS - 1)), R = (7 + 25 * Math.pow(l, 0.9) + 1.5 * Math.sin(0.5 * clock + k * 2)) * breathe();
-          b.spin += 31 / (R + 6) * dt;
-          return ahead(R * Math.sin(b.spin), R * 1.15 * Math.cos(b.spin), 9 + 28 * l + 2.2 * Math.sin(b.spin + 0.3 * clock + k));
+        { name: 'funnel', pace: 0, length: 11, girth: 1, place(k, b, dt) { // stands on the water, faster at the foot
+          // four rings with night between them: the gaps are what tell you how tall it is
+          const l = clamp01((k + 0.10 * Math.sin(0.55 * b.spin + k)) / (STREAMS - 1)), R = (7 + 33 * Math.pow(l, 0.9) + 1.5 * Math.sin(0.5 * clock + k * 2)) * breathe();
+          b.spin += (0.45 + 2.6 / (R + 5)) * dt; // (slowly: that's what makes it huge)
+          return ahead(R * Math.sin(b.spin), R * 1.15 * Math.cos(b.spin), 7 + 38 * l + 2.4 * Math.sin(b.spin + 0.3 * clock + k));
         } },
         { name: 'wheel', pace: 0.30, length: 3.2, girth: 0.15, place(k, b, dt) { // one great ring, upright, that you can fly through
           if (!k) wheel += 0.92 * dt;
@@ -301,13 +301,13 @@
           return ahead(c * Math.cos(tip), c * Math.sin(tip) * 0.98 + 0.2 * s, 28 + 0.4 * tune.x + s * 0.97);
         } },
       ];
-      const lilt = glide(0.4);
+      const lilt = glide(0.4), crisp = heavy(0);
       let form = FORMS[0], wheel = 0, swell = 0, facing = 0; // (which way the shape is turned)
 
       function fly(dt) {
         clock += dt; if (form.name === 'braid') facing = mark.h;
         const E = clamp01(eye.x), S = clamp01(split.x), L = clamp01(low.x), G = clamp01(gather.x), go = 1 + 0.9 * surge;
-        tune.go(want.tune, 0.6, dt); lilt.go(swell + 0.5 * surge, 0.45, dt); veer.go(0, 0.9, dt);
+        tune.go(want.tune, 0.6, dt); lilt.go(swell + 0.5 * surge, 0.45, dt); crisp.go(want.eye && form.name === 'funnel' ? 1 : 0, 2, dt); veer.go(0, 0.9, dt);
         // the heart: a wandering turn, a wandering height
         const speed = pace.x * mix(1, form.pace, E) * (1 - 0.65 * G) * mix(go, 1, E); // (called to a shape, the middle of it holds still on a beat)
         const mx = mark.p[0] + mark.back[0] - heart.p[0], mz = mark.p[2] + mark.back[1] - heart.p[2], out = smooth(clamp01((Math.hypot(mx, mz) - 8) / 24)), pull = 9 * Math.max(E, G) * smooth(clamp01(Math.hypot(mx, mz) / 30)) / (Math.hypot(mx, mz) + 1);
@@ -388,10 +388,11 @@
         // the formations are what the camera is for: it's in place within a few seconds, low and near enough that they
         // don't fit in the frame, and then keeps creeping in. Each has two or three set-ups and never gets the same one twice running.
         // face: the side of the shape it wants, tilt: how far it looks up
-        // the tornado is the big one, so it's staged in two: first the whole tower, then in under the rim as it passes over you
-        funnel: { to: [1.0, 54, 2.4],  lens: 1.15, for: 4,   go: 2, tilt: 0.31, creep: 0.9 },             // its foot on the horizon, its mouth out of the top of the frame
-        circle: { to: [1.7, 62, 6],    lens: 1.15, for: 6,   go: 2, tilt: 0.22, creep: 1.4 },             // a long run round it, closing in
-        mouth:  { to: [0.8, 27, 2.0],  lens: 0.85, for: 6,   go: 2, tilt: 0.66, creep: 0.35 },            // under the rim, looking up into it
+        // the tornado is the big one, and for it the camera stops flying: you stand on one spot while something enormous
+        // turns over you. First the whole tower, then a slow walk in and a look up as the rim goes over
+        funnel: { to: [1.0, 52, 2.2],  lens: 1.12, for: 5,   go: 0, tilt: 0.36, creep: 0.3, still: 1 },   // its foot on the horizon, its mouth out of the top of the frame
+        tower:  { to: [0.6, 70, 2.0],  lens: 1.30, for: 5,   go: 0, tilt: 0.27, creep: 0.4, still: 1 },   // from further off across the water, all of it and its reflection
+        mouth:  { to: [0.12, 33, 1.8], lens: 0.88, for: 8,   go: 0, tilt: 0.66, creep: 0.1, still: 1 },   // in under the rim, looking up
         wheel:  { to: [0.6, 47, 2.6],  lens: 1.15, for: 4,   go: 3, tilt: 0.42, creep: 0.4, face: 0.12 }, // square on, standing on its reflection
         rake:   { to: [0.8, 40, 2.2],  lens: 1.05, for: 4.5, go: 3, tilt: 0.58, creep: 0.4, face: 0.62 }, // from beside its foot, towering
         braid:  { to: [0.9, 45, 3],    lens: 1.15, for: 6,   go: 17, tilt: 0.36, creep: 0.4, face: 1.35 }, // alongside
@@ -399,7 +400,7 @@
         planet: { to: [0.8, 55, 3],    lens: 1.22, for: 5,   go: 2, tilt: 0.38, creep: 0.5, face: 0.7 },
         moon:   { to: [1.0, 45, 2.2],  lens: 1.05, for: 5.5, go: 2, tilt: 0.52, creep: 0.3, face: 0.7 },  // right under it
       };
-      const SETUPS = { funnel: ['funnel', 'circle'], wheel: ['wheel', 'rake'], braid: ['braid', 'into'], planet: ['planet', 'moon'] };
+      const SETUPS = { funnel: ['funnel', 'tower'], wheel: ['wheel', 'rake'], braid: ['braid', 'into'], planet: ['planet', 'moon'] };
       const used = {};
       const wrap = a => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
       let shot = 'far', shotAge = 0, way = 1, settle = 9, dur = 9, yaw = 0, from = [1.9, 84, 6, 1.4], to = [1.6, 66, 4, 1.4], at = from;
@@ -431,7 +432,7 @@
         mark.v = [Math.sin(mark.h) * v, Math.cos(mark.h) * v];
         for (let c = 0; c < 3; c += 2) mark.p[c] += ((c ? Math.cos : Math.sin)(mark.h) * v + hold[c / 2].go(softly(0.6 * (heart.p[c] - mark.p[c]), 11) * E, 1.3, dt)) * dt;
         at = from.map((x, i) => mix(x, to[i], u));
-        if (s.creep) { const t = Math.min(13, Math.max(0, shotAge - 0.6 * dur)); at[0] += 0.05 * way * t; at[1] -= s.creep * t; } // (the joins between moves are rounded off here)
+        if (s.creep) { const t = Math.min(13, Math.max(0, shotAge - 0.6 * dur)); at[0] += (s.still ? 0 : 0.05) * way * t; at[1] -= s.creep * t; } // (the joins between moves are rounded off here)
         const a4 = mark.h + H + ang.go(at[0], 1.0, dt);
         far.go(at[1], 1.0, dt); up.go(at[2], 1.0, dt); zoom.go(at[3], 1.0, dt);
         cam[0] = mark.p[0] + far.x * Math.sin(a4); cam[2] = mark.p[2] + far.x * Math.cos(a4); cam[1] = Math.max(2, up.x);
@@ -566,7 +567,7 @@
           const stay = 8, over = fits[lastForm] < 0.5 * suits && whole > stay, moved = event > 0 && whole > stay, fell = sectionAge > 4 && (liftFast - liftSlow < -0.28 || present < 0.25);
           if (!second && whole > (form.name === 'funnel' ? 2 : 4) && (form.name === 'funnel' || form.name === 'planet')) { second = true; take(stage(form.name), true); } // and a second look at it
           if (opening > 0 && tired[0] < 0.5 && whole > 3 && calm && beat.hit > 0.4) { call(); linked = true; } // the chorus lands, and whatever they were making is swept up into the tornado
-          else if ((over || moved || whole > stay + 5 || sectionAge > 26) && (onset || whole > stay + 7) || fell || still > 0.35) {
+          else if ((over || moved || whole > stay + 5 || sectionAge > 30) && (onset || whole > stay + 7) || fell || still > 0.35) {
             const next = Math.max(...fits.map((_, i) => i === lastForm ? 0 : suit(i)));
             if (calm && !linked && present > 0.5 && next > 0.65 && (over || moved) && !fell) { call(); linked = true; } // the music has turned into something else, and so do they
             else {
@@ -622,7 +623,7 @@
           // (called to a shape they close up first and then string out round it, so its tail is never still somewhere else)
           const long = want.eye ? (sectionAge < 1.2 ? 2.2 : form.length) : Math.min(5, BODY / pace.x);
           length += Math.min(1.15 * dt, (long - length) * ease(dt, 0.7));
-          size.go(mix(mix(mix(6.8, 5.6, clamp01(split.x)), form.name === 'funnel' ? 8 : 6.4, clamp01(eye.x)), 5.2, tight.x) * mix(1, 0.75, low.x), 0.8, dt);
+          size.go(mix(mix(mix(6.8, 5.6, clamp01(split.x)), form.name === 'funnel' ? 6.8 : 6.4, clamp01(eye.x)), 5.2, tight.x) * mix(1, 0.75, low.x), 0.8, dt);
           girth.go(clamp01(eye.x) * form.girth, 1.5, dt);
           layPaths(); watch(dt);
           for (ticks += dt; ticks >= TICK; ticks -= TICK) {
@@ -647,7 +648,7 @@
             target.clear(0, 0, 0, 0);
             gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo); gl.viewport(0, 0, target.w, target.h);
             view(pBird).tex('uPath', pathTex, 0).tex('uHeard', heardTex, 1).v3('uEye', ...cam).f('uPx', target.h).f('uRadius', size.x).f('uTurn', turn)
-              .f('uLoose', mix(1, 0.55, tight.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.15).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
+              .f('uLoose', mix(1, 0.55, Math.max(tight.x, crisp.x))).f('uCrisp', clamp01(crisp.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.15).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
             gl.uniform3fv(gl.getUniformLocation(pBird.handle, 'uInk'), ink.subarray(0, 18));
             pBird.bind();
             gl.bindVertexArray(vao);
