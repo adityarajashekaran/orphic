@@ -9,13 +9,19 @@
  * a leader does travels down the body by itself:
  *   kick     a blaze from the front edge to the tail, and everyone surges along the path
  *   snare    the leader whips aside: the bend, and a pale flash from the tail, run through
- *   voice    the leader climbs and dips with the tune, and the ribbon keeps its shape
- *   notes    a bright thread down the body, each register in its own lane across it
- *   hats     sparks on single birds along the edges
- *   bass     slow swells of light, and rings on the water
  *   fullness one body roaming the water, or four groups that split, cross and rejoin
  *   holding back, and the drop   it winds into a ball, bursts, and spins up into a funnel
- *   silence  it comes down until it nearly meets its own reflection
+ *   silence  it settles lower over its own reflection, and any formation lets go
+ *
+ * THE BAND: the four groups are four parts of the sound, stacked by pitch, each in its own colour
+ * (neighbours on the wheel, with the tune as the accent, so they still read as one flock).
+ *   bass     lowest: slow, deep light that fills the group for as long as the note is held
+ *   strums   one clean band of light per strum, running from front to tail, dark between them
+ *   the tune the group that sings: lit while a voice or lead holds, climbing and dipping with it
+ *   treble   highest: a glitter on single birds
+ * Birds nobody is playing stay dark and grey, so any colour is a sound. (When every note was a
+ * thread across every group, seven overlapped at once and none could be followed.) The formations
+ * are built of the same four: a braid is four sounds weaving.
  *
  * Nothing is tied down: the flock roams, and each group steers for itself. Formations are the
  * music's choice, never a timer's: opening up or a drop spins a funnel, a settled groove turns a
@@ -33,7 +39,8 @@
   const M = window.ORPHIC;
   const BIRDS = 260000, STREAMS = 4;
   const PATH = 256;         // samples along a leader's recent path
-  const HEARD = 256, ROWS = 10, TICK = 0.01; // the last 2.5 s of light: eight bands, kick, snare
+  const HEARD = 256, ROWS = 6, TICK = 0.01; // the last 2.5 s of light: one row for each group's sound, then kick and snare
+  const BASS = 0, STRUM = 1, TUNE = 2, TREBLE = 3, KICK = 4, SNARE = 5;
   const RINGS = 5;
   const BODY = 60;          // m from the first bird of a group to the last
 
@@ -59,11 +66,11 @@
   precision highp int;
   precision highp sampler2D;
   uniform sampler2D uPath;          // one row per leader: where it was, newest first; w = its bank
-  uniform sampler2D uHeard;         // one row per sound: how bright it was, newest first
+  uniform sampler2D uHeard;         // one row per group's sound, then kick and snare: how bright it was, newest first
   uniform vec3 uRight, uUp, uFwd, uEye;
-  uniform float uBeat, uNote, uLane;
-  uniform vec3 uInk[6];             // low, middle and high notes; the beat; its answer; the body at rest
-  uniform float uAspect, uPx, uZoom, uRadius, uTurn, uTime, uLoose, uRest, uSwell, uSpark, uFlip, uGain, uRound;
+  uniform float uBeat, uNote;
+  uniform vec3 uInk[7];             // bass, strums, the tune, treble; the beat; its answer; the body at rest
+  uniform float uAspect, uPx, uZoom, uRadius, uTurn, uTime, uLoose, uRest, uFlip, uGain, uRound;
   flat out vec4 vBird;
   flat out vec3 vLight;
   ${NOISE3}
@@ -79,7 +86,7 @@
     uint id = uint(gl_VertexID);
     vec3 h = vec3(mixed(uvec3(id, id * 7u + 3u, 11u)) >> 8u) / 16777215.0, g = vec3(mixed(uvec3(id, 5u, id * 3u + 1u)) >> 8u) / 16777215.0;
     vec3 e = vec3(mixed(uvec3(id * 3u + 7u, id, 23u)) >> 8u) / 16777215.0;
-    float pick = fract(float(id) * 0.61803); int k = pick < 0.17 ? 0 : pick < 0.41 ? 1 : pick < 0.69 ? 2 : 3; // (the wide rings need more)
+    float pick = fract(float(id) * 0.61803); int k = pick < 0.20 ? 0 : pick < 0.46 ? 1 : pick < 0.74 ? 2 : 3; // (the wide rings need more)
     float girth = mix(1.0, 0.62 + 0.18 * float(k), uRound);
 
     // its place: how far behind the leader, and where across the body
@@ -106,24 +113,21 @@
     float face = 0.5 + 0.5 * sin(6.0 * swirl(c * 1.3 + vec3(uTurn * 0.2, 7.0, 1.0)).y + 2.0 * roll); // bright side to you, or not
     float shy = 0.7 + 0.6 * g.z, lead = 0.05 * q.x;  // (no front is ruler straight)
     float front = clamp(s + lead + 0.06 * (e.x - 0.5), 0.0, 1.0), rear = clamp(1.0 - s + lead + 0.06 * (e.x - 0.5), 0.0, 1.0);
-    float kick = heard(8, 0.40 * front * front) * (1.15 - 0.55 * front), snare = heard(9, 0.36 * rear * rear) * (1.15 - 0.55 * rear);
-    // a lane each across the body, low to high. In a thin passage the lanes widen, so a lone note has birds to light
-    vec3 tones = vec3(0.0);
-    float l = (q.x * 0.5 + 0.5) * 7.0, ago = s * 1.3 + 0.03 * e.y;
-    for (int i = 0; i < 7; i++) {
-      float n = heard(i + 1, ago); if (n < 0.01) continue;
-      float x = (l - float(i) - 0.5) / uLane;
-      tones += (i < 3 ? mix(uInk[0], uInk[1], float(i) / 3.0) : mix(uInk[1], uInk[2], float(i - 2) / 4.0)) * n * exp(-x * x);
-    }
-    float edge = smoothstep(0.75, 1.0, abs(q.x)), tick = fract(sin(float(id % 9973u) * 12.9898 + floor(uTime * 20.0) * 78.233) * 43758.5453);
+    float kick = heard(4, 0.40 * front * front) * (1.15 - 0.55 * front), snare = heard(5, 0.36 * rear * rear) * (1.15 - 0.55 * rear);
+    float tick = fract(sin(float(id % 9973u) * 12.9898 + floor(uTime * 16.0) * 78.233) * 43758.5453);
+    vec3 own = uInk[k], light = (uInk[6] + 0.10 * own) * uRest * (0.35 + 0.95 * face * face);
 
-    vec3 light = mix(uInk[5], mix(uInk[0], uInk[1], smoothstep(0.35, 0.95, face)), 0.65) * uRest
-               * (0.35 + 0.95 * face * face) * (0.75 + 0.45 * uSwell * sin(s * 9.0 - uTurn * 1.8));
-    tones /= 1.0 + 0.7 * max(tones.r, max(tones.g, tones.b));
-    light += tones * (0.35 + 0.65 * face) * uNote;
-    light += uInk[3] * kick * (0.35 + 0.65 * face) * uBeat;
-    light += uInk[4] * snare * (0.35 + 0.65 * (1.0 - face)) * uBeat * 0.9;
-    light += uInk[2] * uSpark * edge * step(0.90, tick) * 2.2;
+    // its own part. A held sound fills the group almost at once; a strum is a band you can watch go by
+    float note = 0.0;
+    if (k == 0) note = heard(0, 0.40 * front) * (1.05 - 0.35 * front);
+    else if (k == 1) note = heard(1, 0.95 * pow(front, 1.25)) * (1.35 - 0.55 * front);
+    else if (k == 2) note = heard(2, 0.95 * front) * (1.15 - 0.35 * front) * (0.55 + 0.6 * face);
+    else note = heard(3, 0.45 * front) * (0.30 + 2.2 * step(0.70, tick)) * (1.0 - 0.3 * front);
+    light += own * note * (0.45 + 0.55 * face) * uNote * (1.0 - 0.6 * min(1.0, kick + snare)); // (they give way as a beat goes through)
+
+    // the beat is everybody's: each group flares in its own colour, pulled towards the beat's
+    light += mix(own, uInk[4], 0.6) * kick * (0.35 + 0.65 * face) * uBeat;
+    light += mix(own, uInk[5], 0.6) * snare * (0.35 + 0.65 * (1.0 - face)) * uBeat * 0.9;
     light *= shy;
 
     p.y = max(p.y, 0.6 + e.y);                       // nobody gets wet
@@ -219,14 +223,14 @@
   }`;
 
   // Plumages, chosen by the mood of the music: major, bright, driving (0..1).
-  // Low, middle and high notes; the beat; its answer; the body at rest; the air
+  // Bass, strums, the tune, treble; the beat; its answer; the body at rest; the air
   const FEATHERS = [
-    { name: 'starling',   mood: [0.45, 0.42, 0.45], ink: ['4a2cf0', '12a89a', 'b4f07a', 'ff9a48', 'd8a8ff', '2a3c78', '0a1024'] },
-    { name: 'kingfisher', mood: [0.80, 0.52, 0.55], ink: ['0c4cff', '10c4e4', 'c4fff2', 'ff7030', 'ffd49a', '1c4c7c', '061222'] },
-    { name: 'flamingo',   mood: [0.70, 0.46, 0.68], ink: ['6a3cc8', 'e8709c', 'ffcdb0', 'ffc070', 'f2a0c4', '4a3468', '16081c'] },
-    { name: 'firebird',   mood: [0.38, 0.38, 0.75], ink: ['b0183c', 'ff5c20', 'ffd868', 'ffc458', '6ab8ff', '5c2430', '180a0c'] },
-    { name: 'peacock',    mood: [0.58, 0.58, 0.45], ink: ['1840d8', '08b88c', 'e8d868', 'b070ff', 'a8ffd0', '185058', '04141a'] },
-    { name: 'barn owl',   mood: [0.60, 0.40, 0.18], ink: ['4c64b8', 'a8c0f0', 'fff0d8', 'ffb870', 'b8ccff', '3c4870', '0a0e1a'] },
+    { name: 'starling',   mood: [0.45, 0.42, 0.45], ink: ['4a2cf0', '1490b8', 'd878ff', 'a4f0d0', 'ff9a48', 'd8a8ff', '2c3654', '0a1024'] },
+    { name: 'kingfisher', mood: [0.80, 0.52, 0.55], ink: ['0c4cff', '10c4e4', 'ffc05c', 'c4fff2', 'ff7030', 'ffd49a', '26405c', '061222'] },
+    { name: 'flamingo',   mood: [0.70, 0.46, 0.68], ink: ['6a3cc8', 'e8709c', 'ff8a48', 'ffdcc4', 'ffc070', 'f2a0c4', '433a56', '16081c'] },
+    { name: 'firebird',   mood: [0.38, 0.38, 0.75], ink: ['b0183c', 'ff5420', 'ffb43c', 'ffe8b0', 'ffd884', '6ab8ff', '4a3034', '180a0c'] },
+    { name: 'peacock',    mood: [0.58, 0.58, 0.45], ink: ['1840d8', '08a88c', 'e4cc54', 'b4f8dc', 'b070ff', 'a8ffd0', '224648', '04141a'] },
+    { name: 'barn owl',   mood: [0.60, 0.40, 0.18], ink: ['4c64b8', '7ca8e8', 'ffac6c', 'fff0d8', 'ffd8a0', 'b8ccff', '363e56', '0a0e1a'] },
   ];
   const rgb = h => [0, 2, 4].map(i => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 1.8)); // (to light, not paint)
   for (const f of FEATHERS) f.flat = new Float32Array(f.ink.flatMap(rgb));
@@ -318,10 +322,10 @@
         heart.p[1] = heart.y;
         head = (head + 1) % KEEP;
         for (let k = 0; k < STREAMS; k++) {
-          const b = birds[k], own = k % 2 ? -1 : 1;
+          const b = birds[k], own = k % 2 ? -1 : 1, tier = 5.5 * (k - 1.5) * mix(0.75, 1.2, S) * (1 - 0.8 * G) + (k === TUNE ? 0.7 * tune.x : 0);
           b.round += own * (0.55 + 0.13 * k) * (0.8 + 0.5 * wide) * go * dt;
-          const away = mix(3, 19 + 14 * drift(clock * 0.19, k * 7 + luck), S) * (1 - 0.7 * G);
-          const to = [away * Math.cos(b.round), 0.36 * away * Math.sin(1.31 * b.round + k * 2), away * Math.sin(b.round)];
+          const away = mix(3, 16 + 12 * drift(clock * 0.19, k * 7 + luck), S) * (1 - 0.7 * G);
+          const to = [away * Math.cos(b.round), tier + 0.20 * away * Math.sin(1.31 * b.round + k * 2), away * Math.sin(b.round)];
           // free, it follows the heart; called to a formation, it flies to its part in it. Each joins and leaves
           // when it's ready, and now and then one strays
           const called = want.eye ? (b.wait -= dt) < 0 : (b.wait += dt) < 0;
@@ -434,7 +438,8 @@
 
       // ---- the music ----
       const hits = M.makeHits(), tension = M.makeTension(), rings = [];
-      let still = 0, pitchOf = 0.5, side = 1, rest = 0.3, spark = 0, ticks = 0, sectionAge = 0, lastForm = -1, funnels = 0, event = 0, liftFast = 0.3, liftSlow = 0.3, strum = 0, drummed = 0, groove = 0, suits = 1, ringAge = 9, tightAge = 0, plucked = 0, alone = 0, beatAge = 0, crowd = 0;
+      let still = 0, pitchOf = 0.5, side = 1, rest = 0.3, usual = 0, sincePluck = 9, fresh = 0, ticks = 0, sectionAge = 0, lastForm = -1, funnels = 0, event = 0, liftFast = 0.3, liftSlow = 0.3, strum = 0, drummed = 0, groove = 0, suits = 1, ringAge = 9, tightAge = 0, plucked = 0, beatAge = 0, present = 0, linked = false;
+      const parts = [0, 0];
       let plume = Math.floor(Math.random() * FEATHERS.length), before = plume, blend = 1, plumeAge = 0, liftSeen = 0.3;
       const feel = [0.5, 0.45, 0.4], notes = new Float32Array(12);
       const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
@@ -460,17 +465,27 @@
         still = ba.quiet > 0.5 ? still + dt : 0;
         const snare = ba.snareTransient > 0;
         beatAge = beat.hit ? 0 : beatAge + dt;
-        alone += (clamp01((beatAge - 1.2) / 1.5) - alone) * ease(dt, beatAge ? 0.6 : 0.15); // notes with no beat over them shine brighter
         thump += ((beatAge < 0.9 ? 1 : 0) - thump) * ease(dt, beatAge < 0.9 ? 1.6 : 0.5); // is there a beat going on?
-        crowd += (clamp01((ba.busy - 0.15) / 0.45) - crowd) * ease(dt, 0.8);
 
-        // light at the front edge; from there it travels
-        for (let b = 0; b < 8; b++) {
-          glow[b] = Math.max(glow[b], hits.band[b] * mix(1, 0.75, ba.busy));
-          glow[b] = Math.max(glow[b], 0.55 * ba.tonal[b] * Math.max(0, ba.env[b] - 0.5) * (1 - ba.busy)); // a held note stays lit
-        }
-        if (beat.hit) glow[snare ? 9 : 8] = Math.max(glow[snare ? 9 : 8], 0.35 + 0.75 * beat.hit);
-        else if (beat.nudge) glow[8] = Math.max(glow[8], 0.55 * beat.nudge);
+        // light at the front edge; from there it travels. One part of the sound to each group
+        // (a range counts only if it's really sounding, and really a note: each one is scaled up to its own loudest)
+        const held = (from, to, tone, loud) => {
+          let v = 0;
+          for (let b = from; b <= to; b++) v = Math.max(v, smooth(clamp01((ba.tonal[b] - tone) / 0.35)) * clamp01((ba.energy[b] - loud) / 0.18) * (0.25 + 0.75 * clamp01((ba.env[b] - 0.2) / 0.7)));
+          return v * on;
+        };
+        const deep = Math.max(ba.energy[0] > 0.35 ? hits.band[0] : 0, ba.energy[1] > 0.35 ? hits.band[1] : 0), song = held(2, 5, 0.26, 0.10);
+        parts[0] += (Math.max(held(0, 1, 0.08, 0.32), 0.75 * deep) - parts[0]) * ease(dt, 0.05);
+        parts[1] += (song - parts[1]) * ease(dt, song > parts[1] ? 0.05 : 0.14);
+        glow[BASS] = 0.95 * parts[0]; fresh = Math.max(fresh * Math.exp(-dt / 0.20), clamp01(1.6 * Math.max(ba.onset[2], ba.onset[3], ba.onset[4], ba.onset[5])));
+        glow[TUNE] = parts[1] * (0.52 + 0.75 * fresh); // each new note swells, so you can see the phrasing
+        // strums: only the ones that stand out from what has been going on, and never so many that they touch
+        let pluck = 0; for (let b = 2; b < 6; b++) pluck = Math.max(pluck, ba.energy[b] > 0.12 ? ba.onset[b] : 0);
+        sincePluck += dt; usual *= Math.exp(-dt / 1.2);
+        if (pluck > Math.max(0.16, 0.6 * usual) && sincePluck > 0.13) { glow[STRUM] = 0.45 + 0.75 * clamp01(pluck); usual = Math.max(usual, pluck); sincePluck = 0; }
+        glow[TREBLE] = Math.max(glow[TREBLE], Math.max(hits.band[6], hits.band[7]));
+        if (beat.hit) glow[snare ? SNARE : KICK] = Math.max(glow[snare ? SNARE : KICK], 0.35 + 0.75 * beat.hit);
+        else if (beat.nudge) glow[KICK] = Math.max(glow[KICK], 0.55 * beat.nudge);
 
         // the beat drives the flight, and a snare turns it
         if (beat.hit) push = Math.max(push, beat.hit);
@@ -485,7 +500,6 @@
         }
         want.tune = (pitchOf - 0.45) * 26 * on;
 
-        spark = Math.max(spark * Math.exp(-dt / 0.07), Math.max(hits.band[6], hits.band[7]) > 0.2 ? Math.max(ba.onset[6], ba.onset[7]) : 0);
         swell += (clamp01(0.5 * (ba.env[0] + ba.env[1])) * on - swell) * ease(dt, 0.25);
 
         // the passage
@@ -495,9 +509,10 @@
         want.low = still > 2.4 ? 1 : 0;
         want.pace = want.low ? 9 : mix(13, 23, wide);
         sectionAge += dt;
+        present = still > 0.05 ? 0 : present + (clamp01((ba.level - 0.10) / 0.20) - present) * ease(dt, 1.2); // is there really music?
         if (tension.tight > 0.35) { tightAge += dt; plucked = Math.min(1, plucked + 0.35 * (hits.owner > 1 ? ba.onset[hits.owner] : 0)); } else tightAge = plucked = 0;
         plucked *= Math.exp(-dt / 1.5);
-        want.tight = tension.tight * (1 - 0.80 * plucked * smooth(clamp01((tightAge - 3) / 2.5))) * (1 - 0.85 * thump) * (1 - smooth(clamp01((tightAge - 5) / 3))); // (a short breath in is tension; a long one with notes in it is music)
+        want.tight = tension.tight * (1 - 0.80 * plucked * smooth(clamp01((tightAge - 3) / 2.5))) * (1 - 0.85 * thump) * (1 - smooth(clamp01((tightAge - 5) / 3))) * (1 - smooth(clamp01((still - 1.4) / 1.2))); // (a short breath in is tension; a long one with notes in it is music)
         // ---- formations play what is happening. Each suits a kind of passage, and what calls one up is the
         // music changing: it drops, it opens up, the drums come in or fall away ----
         liftFast += (ba.lift - liftFast) * ease(dt, 0.8); liftSlow += (ba.lift - liftSlow) * ease(dt, 7);
@@ -526,16 +541,16 @@
         if (!want.eye) {
           // (or with no change at all, because the music suits one: the better it suits, the sooner)
           const best = Math.max(...fits.filter((_, i) => i !== lastForm));
-          if (calm && onset && (event > 0 && sectionAge > 14 || best > 0.55 && sectionAge > 30 - 16 * clamp01((best - 0.6) / 0.5))) call();
+          if (calm && onset && present > 0.5 && (event > 0 && sectionAge > 17 || best > 0.55 && sectionAge > 34 - 16 * clamp01((best - 0.6) / 0.5))) call();
         } else {
           const over = fits[lastForm] < 0.5 * suits && sectionAge > 6, moved = event > 0 && sectionAge > 8;
-          if ((over || moved || sectionAge > 12) && (onset || sectionAge > 15) || still > 2.4) {
+          if ((over || moved || sectionAge > 12) && (onset || sectionAge > 15) || still > 0.35) {
             const next = Math.max(...fits.filter((_, i) => i !== lastForm));
-            if (calm && next > 0.65 && (over || moved)) call(); // the music has turned into something else, and so do they
+            if (calm && !linked && present > 0.5 && next > 0.65 && (over || moved)) { call(); linked = true; } // the music has turned into something else, and so do they
             else {
-              want.eye = 0; sectionAge = 0; event = 0; if (beat.hit) push = 1.4;
-              birds.forEach(b => { b.wait = -(beat.hit > 0.8 ? 0.3 : 2.2) * Math.random(); }); // a hard hit scatters them, otherwise they peel off
-              take(still > 2.4 ? 'far' : form.name === 'wheel' ? 'wake' : wide < 0.35 ? 'drift' : ['wake', 'toward', 'stand'][Math.floor(Math.random() * 3)]);
+              want.eye = 0; sectionAge = 0; event = 0; linked = false; if (beat.hit) push = 1.4;
+              birds.forEach(b => { b.wait = -(beat.hit > 0.8 ? 0.3 : still > 0.3 ? 0.8 : 2.2) * Math.random(); }); // a hard hit scatters them, otherwise they peel off
+              take(still > 0.35 ? 'far' : form.name === 'wheel' ? 'wake' : wide < 0.35 ? 'drift' : ['wake', 'toward', 'stand'][Math.floor(Math.random() * 3)]);
             }
           }
         }
@@ -547,8 +562,8 @@
           const next = (wide < 0.35 ? quiet : close.includes(shot) ? open_ : close).filter(n => n !== shot);
           take(next[Math.floor(Math.random() * next.length)]);
         }
-        want.split = want.eye ? 1 : mix(0.12, 1, wide);
-        if (tension.drop) { push = 1.8; glow[8] = 1.25; split.v += 2; call(true); ring(mid[0], mid[2], 1.6); }
+        want.split = want.eye ? 1 : mix(0.38, 1, wide);
+        if (tension.drop) { push = 1.8; glow[KICK] = 1.25; split.v += 2; call(true); ring(mid[0], mid[2], 1.6); }
 
         ringAge += dt;
         if (ba.lowTransient > 0.5 && ringAge > 0.7) { ringAge = 0; ring(mid[0] + 14 * (Math.random() - 0.5), mid[2] + 14 * (Math.random() - 0.5), 0.45 + 0.5 * ba.lowTransient); }
@@ -568,7 +583,7 @@
         }
       }
 
-      const FADE = [0.20, 0.17, 0.15, 0.14, 0.12, 0.11, 0.08, 0.07, 0.15, 0.12]; // s, how long each kind of light lasts
+      const FADE = [9, 0.055, 9, 0.07, 0.15, 0.12]; // s, how long each kind of light lasts (bass and tune last as long as they're held)
       return {
         resize(w, h) {
           const sw = Math.round(w / 2), sh = Math.round(h / 2);
@@ -608,8 +623,8 @@
             target.clear(0, 0, 0, 0);
             gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo); gl.viewport(0, 0, target.w, target.h);
             view(pBird).tex('uPath', pathTex, 0).tex('uHeard', heardTex, 1).v3('uEye', ...cam).f('uPx', target.h).f('uRadius', size.x).f('uTurn', turn)
-              .f('uLoose', mix(1, 0.55, tight.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.15).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
-            gl.uniform3fv(gl.getUniformLocation(pBird.handle, 'uInk'), ink.subarray(0, 18));
+              .f('uLoose', mix(1, 0.55, tight.x)).f('uRest', rest).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.6).f('uNote', 1.1);
+            gl.uniform3fv(gl.getUniformLocation(pBird.handle, 'uInk'), ink.subarray(0, 21));
             pBird.bind();
             gl.bindVertexArray(vao);
             gl.drawArrays(gl.POINTS, 0, count);
@@ -622,7 +637,7 @@
           const ringData = new Float32Array(RINGS * 4);
           rings.forEach((w, i) => ringData.set([w.x, w.z, w.r, w.power], i * 4));
           view(pShow).tex('uSrc', main.tex, 0).tex('uMirror', mirror.tex, 1).tex('uBloom', bloom.tex, 2).tex('uHalo', halo.tex, 3)
-            .v3('uAir', ink[18], ink[19], ink[20]).v3('uFlock', ...mid).v3('uLit', ink[3], ink[4], ink[5]).f4v('uRings', ringData).v2('uRes', glc.width, glc.height).v3('uEye', ...cam).f('uGlow', clamp01(0.4 * wide + 0.5 * hits.beat));
+            .v3('uAir', ink[21], ink[22], ink[23]).v3('uFlock', ...mid).v3('uLit', ink[12], ink[13], ink[14]).f4v('uRings', ringData).v2('uRes', glc.width, glc.height).v3('uEye', ...cam).f('uGlow', clamp01(0.4 * wide + 0.5 * hits.beat));
           glc.draw(pShow, out);
         },
         dispose() {
