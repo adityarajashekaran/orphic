@@ -106,7 +106,7 @@
     float face = 0.5 + 0.5 * sin(6.0 * swirl(c * 1.3 + vec3(uTurn * 0.2, 7.0, 1.0)).y + 2.0 * roll); // bright side to you, or not
     float shy = 0.7 + 0.6 * g.z, lead = 0.05 * q.x;  // (no front is ruler straight)
     float front = clamp(s + lead + 0.06 * (e.x - 0.5), 0.0, 1.0), rear = clamp(1.0 - s + lead + 0.06 * (e.x - 0.5), 0.0, 1.0);
-    float kick = heard(8, 0.30 * pow(front, 2.4)) * (1.15 - 0.55 * front), snare = heard(9, 0.28 * pow(rear, 2.4)) * (1.15 - 0.55 * rear);
+    float kick = heard(8, 0.40 * front * front) * (1.15 - 0.55 * front), snare = heard(9, 0.36 * rear * rear) * (1.15 - 0.55 * rear);
     // a lane each across the body, low to high. In a thin passage the lanes widen, so a lone note has birds to light
     vec3 tones = vec3(0.0);
     float l = (q.x * 0.5 + 0.5) * 7.0, ago = s * 1.3 + 0.03 * e.y;
@@ -121,10 +121,10 @@
                * (0.35 + 0.95 * face * face) * (0.75 + 0.45 * uSwell * sin(s * 9.0 - uTurn * 1.8));
     tones /= 1.0 + 0.7 * max(tones.r, max(tones.g, tones.b));
     light += tones * (0.35 + 0.65 * face) * uNote;
-    // a beat isn't added on top: the birds it reaches turn over and show its colour, and for an instant everyone else goes dark
-    light *= (1.0 - uHush) * (1.0 - 0.8 * clamp(1.6 * max(kick, snare), 0.0, 1.0));
-    light += uInk[3] * kick * (0.12 + 1.15 * face * face) * uBeat;
-    light += uInk[4] * snare * (0.12 + 1.15 * (1.0 - face) * (1.0 - face)) * uBeat * 0.9;
+    // for an instant everyone dims, and the beat runs through them: a kick from the front, a snare from the tail
+    light *= 1.0 - uHush;
+    light += uInk[3] * kick * (0.35 + 0.65 * face) * uBeat;
+    light += uInk[4] * snare * (0.35 + 0.65 * (1.0 - face)) * uBeat * 0.9;
     light += uInk[2] * uSpark * edge * step(0.90, tick) * 2.2;
     light *= shy;
 
@@ -741,7 +741,7 @@
             target.clear(0, 0, 0, 0);
             gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo); gl.viewport(0, 0, target.w, target.h);
             view(pBird).tex('uPath', pathTex, 0).tex('uHeard', heardTex, 1).v3('uEye', ...cam).f('uPx', target.h).f('uRadius', size.x).f('uTurn', turn)
-              .f('uLoose', mix(1, 0.55, Math.max(tight.x, crisp.x))).f('uCrisp', clamp01(crisp.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 2.0).f('uHush', 0.65 * Math.min(1, hush)).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
+              .f('uLoose', mix(1, 0.55, Math.max(tight.x, crisp.x))).f('uCrisp', clamp01(crisp.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.15).f('uHush', 0.55 * Math.min(1, hush)).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
             gl.uniform3fv(gl.getUniformLocation(pBird.handle, 'uInk'), ink.subarray(0, 18));
             pBird.bind();
             gl.bindVertexArray(vao);
@@ -755,7 +755,7 @@
           const ringData = new Float32Array(RINGS * 4);
           rings.forEach((w, i) => ringData.set([w.x, w.z, w.r, w.power], i * 4));
           view(pShow).tex('uSrc', main.tex, 0).tex('uMirror', mirror.tex, 1).tex('uBloom', bloom.tex, 2).tex('uHalo', halo.tex, 3)
-            .v3('uAir', ink[18], ink[19], ink[20]).v3('uFlock', ...mid).v3('uLit', ink[3], ink[4], ink[5]).v3('uCast', ...[0, 1, 2].map(c => 1.8 * (flare[0] * ink[9 + c] + flare[1] * ink[12 + c]))).f4v('uRings', ringData).v2('uRes', glc.width, glc.height).v3('uEye', ...cam).f('uGlow', clamp01(0.4 * wide + 0.5 * hits.beat));
+            .v3('uAir', ink[18], ink[19], ink[20]).v3('uFlock', ...mid).v3('uLit', ink[3], ink[4], ink[5]).v3('uCast', ...[0, 1, 2].map(c => 0.6 * (flare[0] * ink[9 + c] + flare[1] * ink[12 + c]))).f4v('uRings', ringData).v2('uRes', glc.width, glc.height).v3('uEye', ...cam).f('uGlow', clamp01(0.4 * wide + 0.5 * hits.beat));
           glc.draw(pShow, out);
         },
         dispose() {
