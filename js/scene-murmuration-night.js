@@ -17,9 +17,16 @@
  *   holding back, and the drop   it winds into a ball, bursts, and spins up into a funnel
  *   silence  it comes down until it nearly meets its own reflection
  *
- * Nothing is tied down: the flock roams, each group steers for itself, and you glide after
- * them. The funnel is an event, a few bars at a time. When it was the resting state of every
- * full passage, the birds stopped being free.
+ * Nothing is tied down: the flock roams, and each group steers for itself. Formations are the
+ * music's choice, never a timer's: opening up or a drop spins a funnel, a settled groove turns a
+ * wheel, many notes weave a braid, held chords without drums gather a planet. Groups fly to
+ * their part with their own momentum and in their own time, and leave the same way. (When one
+ * shape was the resting state of every full passage, the birds stopped being free.)
+ *
+ * The camera is staged, not chasing: smooth moves round a mark that travels on its own, while the birds
+ * keep flying back through the frame. (Tied to the flock, every beat and swerve shook it.) It stays
+ * low and they stay high, because from above they stop looking like a flock. The small lights in
+ * the water are what let you feel a move: it only reads if something passes.
  */
 (function () {
   'use strict';
@@ -72,7 +79,7 @@
     uint id = uint(gl_VertexID);
     vec3 h = vec3(mixed(uvec3(id, id * 7u + 3u, 11u)) >> 8u) / 16777215.0, g = vec3(mixed(uvec3(id, 5u, id * 3u + 1u)) >> 8u) / 16777215.0;
     vec3 e = vec3(mixed(uvec3(id * 3u + 7u, id, 23u)) >> 8u) / 16777215.0;
-    float pick = fract(float(id) * 0.61803); int k = pick < 0.12 ? 0 : pick < 0.32 ? 1 : pick < 0.62 ? 2 : 3; // (the wide rings need more)
+    float pick = fract(float(id) * 0.61803); int k = pick < 0.17 ? 0 : pick < 0.41 ? 1 : pick < 0.69 ? 2 : 3; // (the wide rings need more)
     float girth = mix(1.0, 0.62 + 0.18 * float(k), uRound);
 
     // its place: how far behind the leader, and where across the body
@@ -151,7 +158,7 @@
 
   const SHOW_FRAG = M.FRAG_HEADER + M.GLSL_LIB + `
   uniform sampler2D uSrc, uMirror, uBloom, uHalo;
-  uniform vec3 uRight, uUp, uFwd, uEye, uAir;
+  uniform vec3 uRight, uUp, uFwd, uEye, uAir, uFlock, uLit;
   uniform vec4 uRings[${RINGS}];    // where on the water, how far out, how strong
   uniform vec2 uRes;
   uniform float uAspect, uZoom, uTime, uGlow;
@@ -181,6 +188,21 @@
       float graze = pow(1.0 - min(up, 1.0), 4.0);
       col += m / sum * mix(0.35, 0.80, graze) + air * mix(0.25, 0.85, graze);
       col += uAir * length(n) * 60.0 * (0.2 + uGlow);
+      // tiny living lights in the water, each in its own place: they show how fast you're going,
+      // and they wake where the flock passes over and where a ring runs through them
+      float metre = 0.5 * uRes.y * uZoom / t; // px
+      vec2 out_ = normalize(d.xz + 1e-5), across_ = vec2(-out_.y, out_.x);
+      for (int j = 0; j < 2; j++) {
+        float size = j == 0 ? 1.7 : 6.5, seen = smoothstep(4.0, 12.0, size * metre * up);
+        if (seen <= 0.0) continue;
+        vec2 c = floor(w / size), h = vec2(hash12(c + 3.1), hash12(c + 57.7)), o = w - (c + 0.2 + 0.6 * h) * size;
+        vec2 px = vec2(dot(o, across_) * metre, dot(o, out_) * metre * up) / max(1.1, 0.045 * metre);
+        float wake = 0.0;
+        for (int i = 0; i < ${RINGS}; i++) { vec4 r = uRings[i]; float x = (length(w - r.xy) - r.z) / 3.0; wake += r.w * exp(-x * x); }
+        float close = length(w - uFlock.xz) / (16.0 + uFlock.y);
+        float lit = 0.26 + 1.3 * exp(-close * close) * (0.45 + 0.9 * uGlow) + 1.6 * wake;
+        col += mix(uAir * 12.0 + 0.04, uLit, clamp(lit - 0.1, 0.0, 1.0)) * lit * exp(-dot(px, px) * 0.55) * seen * step(0.35, hash12(c + 9.4)) * (0.5 + 0.5 * sin(uTime * (0.5 + h.x) + 40.0 * h.y));
+      }
     } else {
       // a few faint, fixed stars: without them you couldn't tell the flock is going anywhere
       vec2 g = vec2(atan(d.x, d.z) * 28.0, asin(d.y) * 28.0), c = floor(g), h = vec2(hash12(c), hash12(c + 71.3));
@@ -212,6 +234,9 @@
   const ease = (dt, t) => 1 - Math.exp(-dt / t), mix = (a, b, x) => a + (b - a) * x;
   const clamp01 = x => Math.min(1, Math.max(0, x)), smooth = x => x * x * (3 - 2 * x);
   const heavy = (x, v = 0) => ({ x, v, go(to, t, dt) { const w = 2 / t; this.v += ((to - this.x) * w * w - 2 * w * this.v) * dt; return (this.x += this.v * dt); } });
+  // the same twice over: it eases into moving as well as out of it, so nothing it carries can jerk
+  const glide = x => ({ a: heavy(x), b: heavy(x), x, go(to, t, dt) { return (this.x = this.b.go(this.a.go(to, t, dt), t, dt)); } });
+  const softly = (x, most) => most * Math.tanh(x / most);
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
   M.registerScene({
@@ -238,25 +263,57 @@
       // four groups each steer for themselves around it, crossing, peeling off and coming back ----
       const KEEP = 700, STEP = 0.02, trails = new Float32Array(KEEP * STREAMS * 4);
       const luck = Math.random() * 500;
-      let wide = 0.2, head = 0, owed = 0, clock = luck, turn = Math.random() * 50, now = 0;
-      const eye = heavy(0), split = heavy(0), tight = heavy(0), low = heavy(0), tune = heavy(0), size = heavy(7), veer = heavy(0), pace = heavy(14);
-      const zoom = heavy(1.5), gaze = heavy(0), gather = heavy(0);
-      const want = { eye: 0, gaze: 0, split: 0, tight: 0, low: 0, tune: 0, pace: 14 };
-      const heart = { p: [0, 22, 0], v: [0, 0, 14], h: Math.random() * 6.28, y: 22 };
-      const birds = Array.from({ length: STREAMS }, (_, k) => ({ p: [k, 22, 0], v: [0, 0, 14], round: k * 1.57, spin: k * 2.4, bank: heavy(0), was: null }));
+      let wide = 0.2, thump = 0, head = 0, owed = 0, clock = luck, turn = Math.random() * 50, now = 0;
+      const eye = heavy(0), split = heavy(0), tight = heavy(0), low = heavy(0), tune = heavy(0), size = heavy(7), girth = heavy(0), veer = heavy(0), pace = heavy(14);
+      const zoom = glide(1.55), gather = heavy(0);
+      const want = { eye: 0, split: 0, tight: 0, low: 0, tune: 0, pace: 14 };
+      const heart = { p: [0, 22, 0], v: [0, 0, 14], h: Math.random() * 6.28, y: 26 };
+      const mark = { p: [0, 0, 0], h: heart.h + 0.6, back: [0, 0], v: [0, 0] }; // the middle of the stage: it travels its own way, whatever the birds do
+      const birds = Array.from({ length: STREAMS }, (_, k) => ({ p: [k, 22, 0], v: [0, 0, 14], round: k * 1.57, spin: k * 2.4, bank: heavy(0), was: null, join: heavy(0), wait: 0, goal: null }));
       let length = 3.5, push = 0, surge = 0;
 
       const drift = (t, a) => 0.62 * Math.sin(t + a) + 0.38 * Math.sin(1.73 * t + 2.1 * a); // -1..1, never quite repeating
+      // ---- formations: now and then they all agree on a shape, hold it for a few bars, and let it go ----
+      const ahead = (a, right, y) => [heart.p[0] + a * Math.sin(heart.h) + right * Math.cos(heart.h), y, heart.p[2] + a * Math.cos(heart.h) - right * Math.sin(heart.h)];
+      // Nobody is placed in them: each group flies to its part with its own momentum, in its own time,
+      // so a shape gathers, wobbles, loses a group for a moment, and falls apart the way it came
+      const breathe = () => 1 + 0.16 * (swell - 0.4) + 0.14 * surge;
+      const FORMS = [
+        { name: 'funnel', pace: 0.26, length: 7.5, girth: 1, place(k, b, dt) { // stands on the water, faster at the foot
+          const l = k / (STREAMS - 1), R = (8 + 27 * Math.pow(l, 0.9) + 1.5 * Math.sin(0.5 * clock + k * 2)) * breathe();
+          b.spin += 23 / (R + 6) * dt;
+          return ahead(R * Math.sin(b.spin), R * 1.15 * Math.cos(b.spin), 7 + 29 * l + 2.2 * Math.sin(b.spin + 0.3 * clock + k));
+        } },
+        { name: 'wheel', pace: 0.30, length: 3.2, girth: 0.15, place(k, b, dt) { // one great ring, upright, that you can fly through
+          if (!k) wheel += 0.92 * dt;
+          const a = wheel + k * Math.PI / 2, R = 23 * breathe() + 1.5 * Math.sin(3 * a);
+          return ahead(5 * Math.sin(2 * a + 0.4 * clock), R * Math.cos(a), 30 + 0.25 * tune.x + R * Math.sin(a));
+        } },
+        { name: 'braid', pace: 0.6, length: 4.6, girth: 0.3, place(k, b, dt) { // four strands wound round each other, still travelling
+          if (!k) wheel += 1.5 * dt;
+          const a = wheel + k * Math.PI / 2, R = 13 * breathe() + 3 * Math.sin(0.7 * clock);
+          return ahead(4 * Math.sin(clock + k), R * Math.cos(a), 26 + 0.4 * tune.x + 0.9 * R * Math.sin(a));
+        } },
+        { name: 'planet', pace: 0.22, length: 5.6, girth: 0.1, place(k, b, dt) { // each group on its own tilted orbit: a living globe
+          b.spin += (1.25 + 0.12 * k) * dt;
+          const tip = (k + 0.5) * Math.PI / STREAMS + 0.16 * clock, R = 20 * breathe(), c = R * Math.cos(b.spin), s = R * Math.sin(b.spin);
+          return ahead(c * Math.cos(tip), c * Math.sin(tip) * 0.98 + 0.2 * s, 28 + 0.4 * tune.x + s * 0.97);
+        } },
+      ];
+      let form = FORMS[0], wheel = 0, swell = 0;
+
       function fly(dt) {
         clock += dt;
         const E = clamp01(eye.x), S = clamp01(split.x), L = clamp01(low.x), G = clamp01(gather.x), go = 1 + 0.9 * surge;
         tune.go(want.tune, 0.6, dt); veer.go(0, 0.9, dt);
         // the heart: a wandering turn, a wandering height
-        const speed = pace.x * (1 - 0.72 * E) * (1 - 0.65 * G) * go;
-        heart.h += ((0.30 + 0.22 * wide) * 1.5 * drift(clock * 0.27, luck) + veer.x) * (1 - 0.6 * E) * dt;
-        const high = mix(mix(16, 19, wide) + (6 + 8 * wide) * drift(clock * 0.33, luck + 9) + 0.8 * tune.x, 7, L);
-        const y = heart.y; heart.y += (Math.max(6, high) - heart.y) * ease(dt, 1.1);
-        heart.v = [Math.sin(heart.h) * speed, (heart.y - y) / dt, Math.cos(heart.h) * speed];
+        const speed = pace.x * mix(1, form.pace, E) * (1 - 0.65 * G) * go;
+        const mx = mark.p[0] + mark.back[0] - heart.p[0], mz = mark.p[2] + mark.back[1] - heart.p[2], out = smooth(clamp01((Math.hypot(mx, mz) - 8) / 24)), pull = 9 * Math.max(E, G) * smooth(clamp01(Math.hypot(mx, mz) / 30)) / (Math.hypot(mx, mz) + 1);
+        let home = Math.atan2(mx, mz) - heart.h; home -= Math.round(home / (2 * Math.PI)) * 2 * Math.PI;
+        heart.h += ((0.30 + 0.22 * wide) * 1.5 * drift(clock * 0.27, luck) * (1 - 0.8 * out) + 1.35 * out * Math.tanh(1.5 * home) + veer.x) * (1 - 0.6 * E) * dt;
+        const high = mix(27 + (4 + 5 * wide) * drift(clock * 0.33, luck + 9) + 0.6 * tune.x, 17, L);
+        const y = heart.y; heart.y += (Math.max(17, high) - heart.y) * ease(dt, 1.1);
+        heart.v = [Math.sin(heart.h) * speed + mx * pull + mark.v[0], (heart.y - y) / dt, Math.cos(heart.h) * speed + mz * pull + mark.v[1]]; // (a shape gathers at centre stage)
         for (let c = 0; c < 3; c++) heart.p[c] += heart.v[c] * dt;
         heart.p[1] = heart.y;
         head = (head + 1) % KEEP;
@@ -264,17 +321,23 @@
           const b = birds[k], own = k % 2 ? -1 : 1;
           b.round += own * (0.55 + 0.13 * k) * (0.8 + 0.5 * wide) * go * dt;
           const away = mix(3, 19 + 14 * drift(clock * 0.19, k * 7 + luck), S) * (1 - 0.7 * G);
-          const to = [away * Math.cos(b.round), 0.42 * away * Math.sin(1.31 * b.round + k * 2), away * Math.sin(b.round)];
+          const to = [away * Math.cos(b.round), 0.36 * away * Math.sin(1.31 * b.round + k * 2), away * Math.sin(b.round)];
+          // free, it follows the heart; called to a formation, it flies to its part in it. Each joins and leaves
+          // when it's ready, and now and then one strays
+          const called = want.eye ? (b.wait -= dt) < 0 : (b.wait += dt) < 0;
+          const stray = clamp01((drift(clock * 0.37, k * 11 + luck) - 0.62) / 0.2);
+          b.join.go(called ? 1 - 0.6 * stray : 0, called ? 1.5 : 0.9, dt);
+          const J = clamp01(b.join.x), part = J > 0.002 ? form.place(k, b, go * dt) : null, was = b.goal;
+          b.goal = [0, 1, 2].map(c => { const f = heart.p[c] + to[c]; return part ? mix(f, part[c], J) : f; });
           let a = [0, 0, 0], big = 0;
-          for (let c = 0; c < 3; c++) { a[c] = (heart.v[c] + (heart.p[c] + to[c] - b.p[c]) * 1.2 - b.v[c]) * 2.4; big += a[c] * a[c]; }
-          big = Math.min(1, 70 / Math.sqrt(big + 1e-6)); // (a bird can only turn so hard)
+          for (let c = 0; c < 3; c++) {
+            const pull = was ? Math.max(-45, Math.min(45, (b.goal[c] - was[c]) / dt)) : 0, lead = mix(heart.v[c], pull, J);
+            a[c] = (lead + (b.goal[c] - b.p[c]) * mix(1.2, 2.6, J) - b.v[c]) * mix(2.4, 4.5, J); big += a[c] * a[c];
+          }
+          big = Math.min(1, mix(70, 110, J) / Math.sqrt(big + 1e-6)); // (a bird can only turn so hard)
           for (let c = 0; c < 3; c++) { b.v[c] += a[c] * big * dt; b.p[c] += b.v[c] * dt; }
           if (b.p[1] < 5) { b.p[1] += (5 - b.p[1]) * ease(dt, 0.2); b.v[1] = Math.max(b.v[1], 0); }
-          // now and then they wind up into a funnel that stands on the water, faster at the foot
-          const lvl = k / (STREAMS - 1), wideR = 8 + 27 * Math.pow(lvl, 0.9) + 1.5 * Math.sin(0.5 * clock + k * 2);
-          b.spin += 23 / (wideR + 6) * go * dt;
-          const f = [heart.p[0] + wideR * 1.15 * Math.cos(b.spin), 7 + 29 * lvl + 2.2 * Math.sin(b.spin + 0.3 * clock + k), heart.p[2] + wideR * Math.sin(b.spin)];
-          const at = [0, 1, 2].map(c => mix(b.p[c], f[c], E));
+          const at = b.p;
           let bank = 0;
           if (b.was) {
             const dir = Math.atan2(at[0] - b.was[0], at[2] - b.was[2]);
@@ -300,46 +363,78 @@
         // holding back, everyone winds in towards the middle; let go, and they are flung out to where they were going
         const g = clamp01(gather.x), hold = 1 - 0.84 * g;
         for (let o = 0; o < pathData.length; o += 4) for (let c = 0; c < 3; c++) pathData[o + c] = mid[c] + (pathData[o + c] - mid[c]) * hold;
-        const down = low.x; // in a real silence it sinks until it nearly meets its reflection
-        if (down > 0.001) for (let o = 1; o < pathData.length; o += 4) pathData[o] = mix(pathData[o], 2.5 + 0.22 * pathData[o], down);
+        const down = low.x; // in a real silence it settles lower, but never flattens
+        if (down > 0.001) for (let o = 1; o < pathData.length; o += 4) pathData[o] = mix(pathData[o], 4 + 0.7 * pathData[o], down);
       }
 
-      // ---- you: gliding over the water after them. The flock crosses the frame, and your head turns to follow ----
+      // ---- the camera is staged. It never follows the birds: it makes its own moves round the mark, a dolly, a crane
+      // or a tracking shot, each sweeping into the next, and they fly through the frame it has set up. It
+      // hears no beat, only how much is going on: that sets its pace. And it always stays below them: from above, a flock is only a stain on the water.
+      // Angles are measured from the way the mark travels: 0 is behind it, half a turn is out in front ----
       let R = [1, 0, 0], U = [0, 1, 0], F = [0, 0, 1];
-      const SHOTS = [ // how far off, how high over the water, how long a lens
-        { far: 58, up: 5, lens: 1.40 }, { far: 44, up: 3, lens: 1.20 }, { far: 66, up: 15, lens: 1.45 }, { far: 30, up: 4, lens: 1.05 },
-      ];
-      let shot = 0, shotAge = 0;
-      const cam = [0, 5, -54], swing = heavy(Math.random() * 6), far = heavy(54), up = heavy(5), yaw = heavy(0), pitch = heavy(0.15), roll = heavy(0), back = heavy(0);
+      const H = Math.PI;
+      const SHOTS = { // where the move ends: angle, distance, height; lens, seconds, how fast the stage travels (m/s)
+        wake:   { to: [0.15, 40, 4],       lens: 1.05, for: 9,  go: 20 },  // rush in from behind, skimming the water
+        beside: { to: [1.45, 48, 3],       lens: 1.15, for: 10, go: 20 },  // race alongside
+        toward: { to: [0.88 * H, 46, 4],   lens: 1.10, for: 10, go: 18 },  // backwards, with them coming at you
+        among:  { to: [0.60, 28, 12],      lens: 0.95, for: 8,  go: 16 },  // right in under them
+        rise:   { to: [1.10, 60, 15],      lens: 1.10, for: 9,  go: 14 },  // crane up
+        stand:  { to: [0.70 * H, 56, 3],   lens: 1.05, for: 8,  go: 6 },   // slow right down, and let them rip past
+        far:    { to: [1.60, 64, 4],       lens: 1.30, for: 10, go: 11 },
+        drift:  { to: [1.10, 60, 9],       lens: 1.20, for: 11, go: 12 },
+        breath: { to: [0.85, 42, 4],       lens: 1.25, for: 10, go: 4 },   // holding back: creep in
+        // the formations each get their own
+        funnel: { to: [1.60, 72, 5],       lens: 1.10, for: 9,  go: 3 },   // pull back round it, and it keeps getting bigger
+        under:  { to: [1.20, 26, 3],       lens: 1.00, for: 9,  go: 3, look: 0.95 },
+        wheel:  { to: [0.10, 44, 4],       lens: 1.05, for: 9,  go: 5 },
+        braid:  { to: [1.40, 56, 5],       lens: 1.10, for: 9,  go: 12 },
+        planet: { to: [1.30, 56, 9],       lens: 1.15, for: 12, go: 3 },
+      };
       const wrap = a => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
+      let shot = 'far', shotAge = 0, yaw = 0, from = [1.9, 84, 6, 1.4], to = [1.6, 66, 4, 1.4], at = from;
+      const cam = [0, 5, 0], ang = glide(from[0]), far = glide(from[1]), up = glide(from[2]), speed = glide(9), drive = glide(0.4), hold = [glide(0), glide(0)];
+      const pitch = glide(0.1), roll = glide(0), look = glide(0), face = [glide(0), glide(24), glide(0)];
+      function take(name, must) { if (name !== shot && (must || shotAge > 5)) {
+        const s = SHOTS[name], side = Math.abs(wrap(s.to[0] - at[0])) <= Math.abs(wrap(-s.to[0] - at[0])) ? 1 : -1; // the shorter way round
+        let turn = wrap(side * s.to[0] - at[0]);
+        turn = Math.sign(turn || 1) * Math.min(1.7, Math.max(name === 'breath' ? 0.15 : 0.6, Math.abs(turn))); // always a real arc
+        from = at; to = [at[0] + turn, s.to[1], s.to[2], s.lens];
+        shot = name; shotAge = 0;
+      } }
       function watch(dt) {
-        const E = clamp01(eye.x), g = clamp01(gaze.x), s = SHOTS[shot];
-        for (let c = 0; c < 3; c++) seen[c] += (heart.p[c] - seen[c]) * ease(dt, mix(2.6, 0.9, E)); // you follow where they roam, not every turn
-        far.go(mix(mix(s.far, 66, E), 21, g), 3, dt); up.go(mix(s.up, 5, E), 3, dt);
-        swing.go(swing.x + 0.10 * (shot % 2 ? -1 : 1), 2, dt);
-        cam[0] = seen[0] - far.x * Math.sin(swing.x); cam[2] = seen[2] - far.x * Math.cos(swing.x); cam[1] = up.x;
-        // as they come over you, you drift back to keep them in sight
-        const fx = Math.sin(yaw.x), fz = Math.cos(yaw.x), ahead = (mid[0] - cam[0]) * fx + (mid[2] - cam[2]) * fz;
-        back.go(Math.min(70, Math.max(0, 34 - ahead)) * (1 - g), 1.1, dt);
-        cam[0] -= fx * back.x; cam[2] -= fz * back.x;
-        const dx = mid[0] - cam[0], dz = mid[2] - cam[2], d = Math.hypot(dx, dz);
-        const off = wrap(Math.atan2(dx, dz) - yaw.x) * smooth(clamp01((d - 5) / 18)), slack = mix(0.20, 0.03, E); // they may stray from the middle before you turn
-        yaw.go(yaw.x + Math.sign(off) * Math.max(0, Math.abs(off) - slack) + 0.15 * off, 0.8, dt);
-        yaw.v = Math.max(-0.75, Math.min(0.75, yaw.v));
-        const lift = Math.atan2(mid[1] - cam[1], Math.max(d, 8));
-        pitch.go(mix(mix(Math.max(-0.14, 0.50 * lift - 0.05 + 0.5 * Math.max(0, lift - 0.5)), 0.17, E), 1.02, g), 1.0, dt);
-        roll.go(Math.max(-0.14, Math.min(0.14, -0.16 * yaw.v)) * (1 - E), 0.9, dt);
-        zoom.go(mix(mix(s.lens, 1.30, E), 1.10, g), 2.0, dt);
-        const a = yaw.x, p = pitch.x, cr = Math.cos(roll.x), sr = Math.sin(roll.x);
+        const s = SHOTS[shot], u = smooth(clamp01(shotAge / s.for)), E = clamp01(eye.x);
+        const live = mix(0.65, 1.2, clamp01(drive.go(0.55 * wide + 0.45 * thump, 1.2, dt))); // how lively it moves
+        shotAge += live * dt;
+        // the stage travels in a long, slow curve. For a formation it comes to rest around it
+        mark.h += 0.10 * drift(clock * 0.11, luck + 4) * dt;
+        const v = speed.go(s.go * live, 1.5, dt);
+        mark.v = [Math.sin(mark.h) * v, Math.cos(mark.h) * v];
+        for (let c = 0; c < 3; c += 2) mark.p[c] += ((c ? Math.cos : Math.sin)(mark.h) * v + hold[c / 2].go(softly(0.3 * (mid[c] - mark.p[c]), 5) * E, 1.5, dt)) * dt;
+        at = from.map((x, i) => mix(x, to[i], u)); // (the joins between moves are rounded off here)
+        const a4 = mark.h + H + ang.go(at[0], 1.0, dt);
+        far.go(at[1], 1.0, dt); up.go(at[2], 1.0, dt); zoom.go(at[3], 1.0, dt);
+        cam[0] = mark.p[0] + far.x * Math.sin(a4); cam[2] = mark.p[2] + far.x * Math.cos(a4); cam[1] = Math.max(2, up.x);
+        mark.back = [-18 * Math.sin(a4), -18 * Math.cos(a4)]; // they circle a little upstage: over your head now and then, but not for long
+
+        // the frame is composed on the stage, and only leans towards the birds: they cross it, leave its edge, come back
+        const G = clamp01(gather.x), lean = mix(0.35, 0.85, Math.max(E, G)), to3 = [mix(mark.p[0], mid[0], lean), mix(24, mid[1], mix(0.5, 1, G)), mix(mark.p[2], mid[2], lean)];
+        for (let c = 0; c < 3; c++) face[c].go(c === 1 ? to3[c] : to3[c] - mark.p[c], 1.2, dt);
+        const dx = mark.p[0] + face[0].x - cam[0], dz = mark.p[2] + face[2].x - cam[2], d = Math.hypot(dx, dz);
+        const was = yaw; yaw = Math.atan2(dx, dz);
+        look.go(s.look && shotAge > 3 ? 1 : 0, 2, dt);
+        const lift = Math.atan2(face[1].x - cam[1], Math.max(d, 14));
+        pitch.go(mix(mix(0.62, 0.85, G) * lift - 0.02 + 0.4 * Math.max(0, lift - 0.5), 0.95, clamp01(look.x)), 0.6, dt);
+        roll.go(softly(-0.45 * wrap(yaw - was) / Math.max(dt, 1e-3), 0.13), 0.9, dt); // it banks into its turns
+        const a = yaw, p = pitch.x, cr = Math.cos(roll.x), sr = Math.sin(roll.x);
         F = [Math.sin(a) * Math.cos(p), Math.sin(p), Math.cos(a) * Math.cos(p)];
         const r0 = [Math.cos(a), 0, -Math.sin(a)], u0 = cross(F, r0);
         R = r0.map((x, c) => x * cr + u0[c] * sr); U = u0.map((x, c) => x * cr - r0[c] * sr);
       }
-      yaw.x = swing.x; for (let i = 0; i < 200; i++) { layPaths(); watch(0.05); }
+      layPaths(); watch(0.001);
 
       // ---- the music ----
       const hits = M.makeHits(), tension = M.makeTension(), rings = [];
-      let still = 0, pitchOf = 0.5, side = 1, swell = 0, rest = 0.3, spark = 0, ticks = 0, sectionAge = 0, funnels = 0, ringAge = 9, gazeAge = 0, tightAge = 0, plucked = 0, alone = 0, beatAge = 0, thump = 0, crowd = 0;
+      let still = 0, pitchOf = 0.5, side = 1, rest = 0.3, spark = 0, ticks = 0, sectionAge = 0, lastForm = -1, funnels = 0, event = 0, liftFast = 0.3, liftSlow = 0.3, strum = 0, drummed = 0, groove = 0, suits = 1, ringAge = 9, tightAge = 0, plucked = 0, alone = 0, beatAge = 0, crowd = 0;
       let plume = Math.floor(Math.random() * FEATHERS.length), before = plume, blend = 1, plumeAge = 0, liftSeen = 0.3;
       const feel = [0.5, 0.45, 0.4], notes = new Float32Array(12);
       const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
@@ -402,25 +497,58 @@
         sectionAge += dt;
         if (tension.tight > 0.35) { tightAge += dt; plucked = Math.min(1, plucked + 0.35 * (hits.owner > 1 ? ba.onset[hits.owner] : 0)); } else tightAge = plucked = 0;
         plucked *= Math.exp(-dt / 1.5);
-        want.tight = tension.tight * (1 - 0.80 * plucked * smooth(clamp01((tightAge - 3) / 2.5))) * (1 - 0.85 * thump); // (a short breath in is tension; a long one with notes in it is music)
-        // the funnel is an event: a drop, or a passage that has just opened right up. It holds for a few
-        // bars and lets go. Every other time you drift in underneath, look up, and come back to the water
-        gazeAge += dt;
-        const open = () => { want.eye = 1; want.gaze = 0; sectionAge = gazeAge = 0; funnels++; };
-        if (!want.eye) { if (wide > 0.8 && sectionAge > 45 && beat.hit > 0.5 && tension.tight < 0.2) open(); }
-        else {
-          if (!want.gaze && funnels % 2 === 0 && gazeAge > 4.5 && gazeAge < 6 && beat.hit > 0.3) want.gaze = 1;
-          if (want.gaze && sectionAge > 12) want.gaze = 0;
-          if (sectionAge > (funnels % 2 ? 9 : 14.5) && (beat.hit > 0.4 || sectionAge > 17) || wide < 0.3 && sectionAge > 5 || still > 2.4) { want.eye = want.gaze = 0; sectionAge = 0; push = 1.4; }
+        want.tight = tension.tight * (1 - 0.80 * plucked * smooth(clamp01((tightAge - 3) / 2.5))) * (1 - 0.85 * thump) * (1 - smooth(clamp01((tightAge - 5) / 3))); // (a short breath in is tension; a long one with notes in it is music)
+        // ---- formations play what is happening. Each suits a kind of passage, and what calls one up is the
+        // music changing: it drops, it opens up, the drums come in or fall away ----
+        liftFast += (ba.lift - liftFast) * ease(dt, 0.8); liftSlow += (ba.lift - liftSlow) * ease(dt, 7);
+        let struck = 0; for (let b = 2; b < 7; b++) struck = Math.max(struck, hits.band[b]);
+        strum = Math.min(1, strum * Math.exp(-dt / 2.5) + 0.045 * struck);
+        const rise = clamp01((liftFast - liftSlow) * 3), sing = clamp01((ba.tone * 1.6 - 0.25) / 0.65);
+        const fits = [
+          0.05 + 1.15 * smooth(rise) * (0.5 + 0.5 * wide),                            // funnel: it opens right up
+          thump * (0.45 + 0.5 * wide) * (1 - 0.6 * rise),                     // wheel: a groove, going round
+          strum * (0.40 + 0.60 * sing) * (1 - 0.35 * thump * wide),           // braid: many notes, weaving
+          sing * (1 - thump) * (1 - 0.75 * strum) * 1.25,                       // planet: held chords, no drums
+        ];
+        const was = drummed; drummed += ((beatAge < 1.6 ? 1 : 0) - drummed) * ease(dt, 1.2);
+        event = Math.max(0, event - dt);
+        groove = drummed > 0.8 && rise < 0.35 ? groove + dt : 0;
+        if (groove > 8 && groove - dt <= 8) event = 4; // a beat that has settled in
+        if (rise > 0.6 || (was < 0.5) !== (drummed < 0.5)) event = 4;
+        const call = drop => {
+          let best = -1; fits.forEach((f, i) => { const x = f + (drop && i === 0 ? 0.5 : 0) - (i === lastForm ? 0.3 : 0); if (best < 0 || x > best) { best = x; suits = i; } });
+          lastForm = suits; form = FORMS[suits]; suits = Math.max(0.3, fits[lastForm]); event = 0;
+          want.eye = 1; sectionAge = 0;
+          birds.forEach((b, k) => { b.wait = drop ? 0 : 1.8 * Math.random(); b.goal = null; }); // on a drop all at once, otherwise as they notice
+          take(form.name === 'funnel' && funnels++ % 2 === 1 ? 'under' : form.name, true);
+        };
+        const calm = (tension.tight < 0.2 || tightAge > 5) && still < 0.5, onset = beat.hit > 0.4 || thump < 0.3 && (struck > 0.2 || strum < 0.2);
+        if (!want.eye) {
+          // (or with no change at all, because the music suits one: the better it suits, the sooner)
+          const best = Math.max(...fits.filter((_, i) => i !== lastForm));
+          if (calm && onset && (event > 0 && sectionAge > 14 || best > 0.55 && sectionAge > 30 - 16 * clamp01((best - 0.6) / 0.5))) call();
+        } else {
+          const over = fits[lastForm] < 0.5 * suits && sectionAge > 6, moved = event > 0 && sectionAge > 8;
+          if ((over || moved || sectionAge > 12) && (onset || sectionAge > 15) || still > 2.4) {
+            const next = Math.max(...fits.filter((_, i) => i !== lastForm));
+            if (calm && next > 0.65 && (over || moved)) call(); // the music has turned into something else, and so do they
+            else {
+              want.eye = 0; sectionAge = 0; event = 0; if (beat.hit) push = 1.4;
+              birds.forEach(b => { b.wait = -(beat.hit > 0.8 ? 0.3 : 2.2) * Math.random(); }); // a hard hit scatters them, otherwise they peel off
+              take(still > 2.4 ? 'far' : form.name === 'wheel' ? 'wake' : wide < 0.35 ? 'drift' : ['wake', 'toward', 'stand'][Math.floor(Math.random() * 3)]);
+            }
+          }
         }
-        // where you watch from: a new place every few bars, sooner and closer when the song is full
-        shotAge += dt;
-        if (shotAge > mix(15, 8, wide) && (beat.hit > 0.4 || shotAge > 18) && !want.eye) {
-          const near = wide > 0.45 ? [1, 3, 0, 1, 2, 3] : [0, 2];
-          const other = near.filter(i => i !== shot); shot = other[Math.floor(Math.random() * other.length)]; shotAge = 0;
+        // the edit: wide, then close, then wide. Full music is watched from near and low, quiet from far away
+        if (want.low) take('far');
+        else if (!want.eye && want.tight > 0.4) take('breath');
+        else if (!want.eye && (shotAge > SHOTS[shot].for * mix(1.1, 0.8, wide) && (beat.hit > 0.4 || shotAge > SHOTS[shot].for * 1.15) || shot === 'breath' && want.tight < 0.2)) {
+          const close = ['wake', 'among', 'beside'], open_ = ['toward', 'rise', 'stand'], quiet = ['far', 'drift', 'beside', 'rise'];
+          const next = (wide < 0.35 ? quiet : close.includes(shot) ? open_ : close).filter(n => n !== shot);
+          take(next[Math.floor(Math.random() * next.length)]);
         }
         want.split = want.eye ? 1 : mix(0.12, 1, wide);
-        if (tension.drop) { push = 1.8; glow[8] = 1.25; split.v += 2; open(); ring(mid[0], mid[2], 1.6); }
+        if (tension.drop) { push = 1.8; glow[8] = 1.25; split.v += 2; call(true); ring(mid[0], mid[2], 1.6); }
 
         ringAge += dt;
         if (ba.lowTransient > 0.5 && ringAge > 0.7) { ringAge = 0; ring(mid[0] + 14 * (Math.random() - 0.5), mid[2] + 14 * (Math.random() - 0.5), 0.45 + 0.5 * ba.lowTransient); }
@@ -450,12 +578,13 @@
         update(dt, audio) {
           now += dt;
           hear(dt, audio.bands);
-          gaze.go(want.gaze, 2.6, dt); pace.go(want.pace, 1.5, dt);
+          pace.go(want.pace, 1.5, dt);
           eye.go(want.eye, 2.2, dt); split.go(want.split, want.split > split.x ? 0.9 : 1.6, dt); tight.go(want.tight, 0.9, dt); gather.go(want.tight > 0.35 ? want.tight : 0, want.tight > 0.35 ? 1.1 : 0.38, dt); low.go(want.low, want.low ? 4 : 2, dt);
           turn += dt * mix(0.6, 1.0, wide) * (1 + 0.8 * surge);
           for (owed += dt; owed >= STEP; owed -= STEP) fly(STEP);
-          length += (mix(Math.min(5, BODY / pace.x), 7.5, clamp01(eye.x)) - length) * ease(dt, 1.2);
+          length += (mix(Math.min(5, BODY / pace.x), form.length, clamp01(eye.x)) - length) * ease(dt, 1.2);
           size.go(mix(mix(mix(6.8, 5.6, clamp01(split.x)), 6.4, clamp01(eye.x)), 5.2, tight.x) * mix(1, 0.75, low.x), 0.8, dt);
+          girth.go(clamp01(eye.x) * form.girth, 1.5, dt);
           layPaths(); watch(dt);
           for (ticks += dt; ticks >= TICK; ticks -= TICK) {
             for (let r = 0; r < ROWS; r++) {
@@ -479,21 +608,21 @@
             target.clear(0, 0, 0, 0);
             gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo); gl.viewport(0, 0, target.w, target.h);
             view(pBird).tex('uPath', pathTex, 0).tex('uHeard', heardTex, 1).v3('uEye', ...cam).f('uPx', target.h).f('uRadius', size.x).f('uTurn', turn)
-              .f('uLoose', mix(1, 0.55, tight.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', eye.x).f('uBeat', 1.15).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
+              .f('uLoose', mix(1, 0.55, tight.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.15).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
             gl.uniform3fv(gl.getUniformLocation(pBird.handle, 'uInk'), ink.subarray(0, 18));
             pBird.bind();
             gl.bindVertexArray(vao);
             gl.drawArrays(gl.POINTS, 0, count);
           };
           const near = Math.hypot(mid[0] - cam[0], mid[1] - cam[1], mid[2] - cam[2]);
-          flock(main, 1, BIRDS, mix(mix(0.62, 1, smooth(clamp01((near - 18) / 34))), 1, clamp01(eye.x)));
+          flock(main, 1, BIRDS, mix(mix(0.62, 1, smooth(clamp01((near - 18) / 34))), 0.95, clamp01(eye.x)));
           flock(mirror, -1, BIRDS / 2, 2);
           gl.disable(gl.BLEND);
           bloom.render(main.tex, glc.width, glc.height, 0.45); halo.render(main.tex, glc.width, glc.height, 0.15);
           const ringData = new Float32Array(RINGS * 4);
           rings.forEach((w, i) => ringData.set([w.x, w.z, w.r, w.power], i * 4));
           view(pShow).tex('uSrc', main.tex, 0).tex('uMirror', mirror.tex, 1).tex('uBloom', bloom.tex, 2).tex('uHalo', halo.tex, 3)
-            .v3('uAir', ink[18], ink[19], ink[20]).f4v('uRings', ringData).v2('uRes', glc.width, glc.height).v3('uEye', ...cam).f('uGlow', clamp01(0.4 * wide + 0.5 * hits.beat));
+            .v3('uAir', ink[18], ink[19], ink[20]).v3('uFlock', ...mid).v3('uLit', ink[3], ink[4], ink[5]).f4v('uRings', ringData).v2('uRes', glc.width, glc.height).v3('uEye', ...cam).f('uGlow', clamp01(0.4 * wide + 0.5 * hits.beat));
           glc.draw(pShow, out);
         },
         dispose() {
