@@ -146,6 +146,7 @@
     }
     function mediaSend(cmd) {
       if (!media) return;
+      if (cmd !== 'playpause') M.songSkips = (M.songSkips || 0) + 1; // a hint for scenes that follow songs
       if (cmd === 'playpause') {
         setPlayingUi(!mediaPlaying);
         mediaHold = 1.6;
