@@ -78,7 +78,7 @@ OS permission, so it's human-only.
 ## Hacking on a scene
 
 `index.html#shot-N-SECS` is the underlying app mode the driver uses
-(`#shot-4-30` = lenia, 30 sim-seconds; default 10). It logs `SHOT T
+(`#shot-9-30` = lenia, 30 sim-seconds; default 10). It logs `SHOT T
 <frames>` every 600 frames and `SHOT READY` at the end. For
 scene-internal telemetry while debugging, add a temporary
 `console.log('LENIA ...')` in the scene's `update()` and grep the
