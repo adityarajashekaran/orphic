@@ -74,16 +74,44 @@
   vec2 turned(vec2 p) { float c = cos(uSpin), s = sin(uSpin); return mat2(c, s, -s, c) * p; }
   vec2 silk(vec2 p, vec2 g, float r) { // slow swirls that gather the stars into threads
     vec2 q = p * 2.6 + 7.0;
-    vec2 swirl = vec2(fbm(q + vec2(uDrift, 0.0)), fbm(q + vec2(5.2, 1.3 - uDrift))) - 0.48;
-    vec2 fine = vec2(vnoise(p * 17.0 + 3.0), vnoise(p * 17.0 + 31.0)) - 0.5;
-    return (swirl * 0.34 + fine * 0.018) * smoothstep(0.05, 0.75, r) + (g - 0.5) * 0.012 * (0.3 + r);
+    vec2 u = q + vec2(uDrift, 0.0), v = q + vec2(5.2, 1.3 - uDrift);
+    const mat2 T = mat2(0.80, 0.60, -0.60, 0.80), U = mat2(0.28, 0.96, -0.96, 0.28); // (turned, or the grid behind the noise shows)
+    vec2 swirl = vec2(vnoise(T * u) + vnoise(U * u + 9.0) + 0.55 * vnoise(T * u * 1.9 + 4.0), vnoise(T * v) + vnoise(U * v + 9.0) + 0.55 * vnoise(U * v * 1.9 + 4.0)) / 1.9 - 0.67;
+    vec2 fine = vec2(vnoise(p * 9.0 + 3.0) + 0.5 * vnoise(p * 23.0 + 9.0), vnoise(p * 9.0 + 31.0) + 0.5 * vnoise(p * 23.0 + 47.0)) - 0.75;
+    return (swirl * 0.27 + fine * 0.020) * smoothstep(0.05, 0.75, r) + (g - 0.5) * 0.012 * (0.3 + r);
   }
   float breath() { return 1.0 - 0.15 * max(uFall, 0.0) + 0.30 * max(-uFall, 0.0); } // held in, or let go
   // how brightly the galaxy itself burns at r: the light spreads outwards with the song's energy
   float alight(float r) { return smoothstep(uAlight + 0.10, uAlight - 0.34, r) * (1.0 - 0.42 * uBeat); } // (a beat makes room for itself)
   float tri(float h) { return abs(fract(h) * 2.0 - 1.0); }
-  vec3 cool(float h) { vec3 c = hsv(0.52 + 0.33 * tri(h), 0.78, 1.0); return c * c; }          // the sea: teal to magenta
-  vec3 gold(float r) { return mix(vec3(1.0, 0.80, 0.52), vec3(1.0, 0.50, 0.26), smoothstep(0.02, 0.22, r)); } // old stars
+  vec3 gold(float r) { return mix(vec3(1.0, 0.86, 0.66), vec3(1.0, 0.58, 0.32), smoothstep(0.02, 0.22, r)); } // old stars
+  // the disc: aqua, azure or orchid with the chord. Thin matter is deep and dark, thick matter pearl
+  vec3 cool(float h, float much) {
+    float t = tri(h) * 2.0;
+    vec3 body = t < 1.0 ? mix(vec3(0.16, 0.60, 0.80), vec3(0.20, 0.42, 1.00), t) : mix(vec3(0.20, 0.42, 1.00), vec3(0.62, 0.30, 0.92), t - 1.0);
+    vec3 low = t < 1.0 ? mix(vec3(0.04, 0.17, 0.36), vec3(0.08, 0.11, 0.46), t) : mix(vec3(0.08, 0.11, 0.46), vec3(0.23, 0.07, 0.40), t - 1.0);
+    vec3 c = mix(low, body, smoothstep(0.0, 0.55, much));
+    return mix(c, vec3(0.80, 0.89, 1.0), 0.72 * smoothstep(0.45, 1.5, much));
+  }
+  vec3 cool(float h) { return cool(h, 0.6); }
+  // from the heart outwards: cream, gold, a blush of rose, and then the arms
+  vec3 warmed(vec3 c, float r, float mass) {
+    c = mix(c, vec3(1.0, 0.56, 0.50), 0.42 * exp(-pow((r - 0.23 * mass) / 0.10, 2.0)));
+    return mix(c, gold(r * 0.7), 0.90 * exp(-pow(r / (0.155 * mass), 2.0)));
+  }
+  float soft3(vec2 p) { return (vnoise(p) * 0.55 + vnoise(p * 2.1 + 5.0) * 0.30 + vnoise(p * 4.3 + 11.0) * 0.15); }
+  // dust: dark threads drawn out along the arms. 1 where it is clear
+  float clear(vec2 q, float r) {
+    float a = atan(q.y, q.x) - uWind * r;
+    vec2 along = vec2(cos(a), sin(a)) * (1.4 + 0.5 * r);
+    vec2 bend = vec2(vnoise(q * 6.0 + 2.0), vnoise(q * 6.0 + 23.0)) - 0.5;
+    float n = soft3(along * 3.0 + q * 2.2 + bend * 0.9 + 11.0), where = smoothstep(0.42, 0.66, vnoise(q * 4.0 + 41.0));
+    float fine = soft3(q * 17.0 + bend * 3.0 + 7.0);
+    float thread = smoothstep(0.16, 0.0, abs(n - 0.5)) * where * (0.45 + 0.9 * fine);
+    return 1.0 - 0.78 * clamp(thread, 0.0, 1.0) * smoothstep(0.05, 0.16, r) * smoothstep(1.15, 0.8, r);
+  }
+  // clouds where stars are being born, pink, strung along the thickest parts
+  float cradle(vec2 q, float dense) { float n = clamp((vnoise(q * 19.0 + 3.0) * 0.62 + vnoise(q * 41.0 + 17.0) * 0.38 - 0.52) / 0.34, 0.0, 1.0); return n * n * smoothstep(0.30, 1.10, dense); }
   vec3 warm(float h) { return mix(hsv(fract(0.97 + 0.12 * tri(h)), 0.62, 1.0), vec3(1.0, 0.90, 0.78), 0.35); } // the voice: rose to gold
   vec4 seen(vec3 p) {
     vec3 v = p - uEye;
@@ -92,23 +120,26 @@
   `;
   const GLSL_POINT = `
   uniform float uPx;
-  out vec3 vCol;
+  out vec3 vCol; out float vGiant;
   void put(vec3 p, vec3 col, float grain, float giant) {
     vec4 v = seen(p);
     if (v.w < 0.012) return;
     float size = uPx * (0.62 + 0.7 * grain * grain + 1.7 * giant) * clamp(0.66 / v.w, 0.85, 9.0);
     float blur = uPx * 16.0 * smoothstep(0.17, 0.015, v.w) * (1.0 - uOut), wide = min(size + blur, 42.0 * uPx);
+    vGiant = giant * smoothstep(1.6 * uPx, 3.2 * uPx, wide);
+    wide *= 1.0 + 1.8 * vGiant;
     gl_Position = v; gl_PointSize = max(wide, 1.0);
-    vCol = col * pow(size / max(wide, 1.0), 1.6) * (1.0 + 1.5 * giant) * smoothstep(0.012, 0.07, v.w);
+    vCol = col * pow(size * (1.0 + 1.8 * vGiant) / max(wide, 1.0), 1.6) * (1.0 + 1.3 * giant) * smoothstep(0.012, 0.07, v.w);
   }
   `;
   const POINT_FRAG = `#version 300 es
   precision highp float;
-  in vec3 vCol; out vec4 fragColor;
+  in vec3 vCol; in float vGiant; out vec4 fragColor;
   void main() {
-    vec2 d = gl_PointCoord - 0.5;
-    float r2 = dot(d, d) * 4.0;
-    fragColor = vec4(vCol * exp(-r2 * 3.2) * (1.0 - smoothstep(0.7, 1.0, r2)), 1.0);
+    vec2 d = (gl_PointCoord - 0.5) * 2.0;
+    float r2 = dot(d, d), disc = exp(-r2 * mix(3.2, 26.0, vGiant));
+    float glint = vGiant * 0.30 * (exp(-abs(d.x) * 34.0 - abs(d.y) * 3.6) + exp(-abs(d.y) * 34.0 - abs(d.x) * 3.6));
+    fragColor = vec4(vCol * (disc + glint) * (1.0 - smoothstep(0.7, 1.0, r2)), 1.0);
   }`;
 
   // where matter lies the stars burn; where there is none they are dark
@@ -122,7 +153,7 @@
     int id = gl_VertexID;
     vec2 h = hash22(vec2(float(id % 4096), float(id / 4096)) + 0.5), g = hash22(vec2(float(id / 4096), float(id % 4096)) * 1.7 + 9.0);
     vec2 e = hash22(vec2(float(id % 977), float(id / 977)) * 2.3 + 41.0);
-    gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 1.0; vCol = vec3(0.0);
+    gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 1.0; vCol = vec3(0.0); vGiant = 0.0;
     float inside = 1.0 - uOut;
 
     if (id >= ${DISC + CORE}) { // THE VOICE: a jet out of the heart, straight up. (Another goes down, unseen from here)
@@ -135,7 +166,7 @@
       float below = id % 4 == 0 ? 1.0 : 0.0;     // from inside, the disc hides that one
       p.z *= 1.0 - 2.0 * below;
       float knot = sung * sung * (0.45 + 0.55 * smoothstep(0.9, 0.0, w));
-      put(p, mix(warm(uKey), vec3(1.0, 0.96, 0.90), 0.45 * exp(-w * w * 4.0)) * knot * 2.1 * (1.0 - below * inside) * smoothstep(1.25, 0.70, z), g.y, step(0.993, g.y));
+      put(p, mix(warm(uKey), vec3(1.0, 0.96, 0.90), 0.45 * exp(-w * w * 4.0)) * knot * 1.35 * (1.0 - below * inside) * smoothstep(1.25, 0.70, z), g.y, step(0.993, g.y));
       return;
     }
 
@@ -154,7 +185,10 @@
     // THE DISC. A star's home is fixed; the matter around draws it closer, and lights it
     float r = 0.04 + 1.12 * pow(h.x, 0.58), a = e.x * 6.28318;
     vec4 m0 = matter(a - 0.09, r), m1 = matter(a + 0.09, r);
-    a += clamp((dot(m1.xyz, vec3(1.0)) - dot(m0.xyz, vec3(1.0))) * 0.40, -0.13, 0.13);
+    // out in the empty dark most would never be seen, so only some are drawn, a little brighter
+    float empty = 1.0 - smoothstep(0.02, 0.08, dot(m0.xyz + m1.xyz, vec3(1.0)));
+    if (g.y > 1.0 - 0.6 * empty) return;
+    a += clamp(dot(m1.xyz - m0.xyz, vec3(0.42, 0.42, 0.12)), -0.13, 0.13); // (threads stay loose)
     vec4 m = matter(a, r);
     float dense = m.x + m.y + m.z;
     float home = r, th = a + uWind * r;
@@ -168,16 +202,19 @@
     float thrown = g.x > 0.74 ? ring.z * g.y * g.y * smoothstep(0.08, 0.34, r) * min(1.0, here * 1.5) : 0.0;
     z += thrown * 0.20;
     float crest = clamp((bass(r) - 0.32) * 1.7, 0.0, 1.0), ember = 1.0 + 0.45 * sin(uTime * (0.7 + 1.6 * g.y) + h.y * 40.0) * uCalm;
-    float lit = 0.016 + 0.045 * uCalm * (0.4 + 0.6 * exp(-home * 2.5)) * ember + here * (0.13 + 0.50 * alight(home)) * ember + 0.30 * m.w + here * (0.55 * crest * crest + 1.7 * ring.x) + 0.16 * ring.x + 2.0 * thrown;
-    // cool all through: kicks deep, snares paler, notes palest, and white where it is fresh
-    vec3 col = cool(uKey + 0.16 * r + (0.20 * m.y - 0.06 * m.x) / (dense + 0.05));
-    col = mix(col, vec3(0.80, 0.90, 1.0), 0.35 * m.z / (dense + 0.10));
-    col = mix(col, gold(r), 0.85 * smoothstep(0.26 * uMass, 0.05, r));
-    lit *= mix(0.30, 1.0, smoothstep(0.09 * uMass, 0.20 * uMass, r)); // the core outshines what lies around it
-    col = mix(col, vec3(0.94, 0.97, 1.0), clamp(0.30 * m.w + 0.25 * ring.x + 0.6 * thrown, 0.0, 0.8));
-    // from outside, the oldest and furthest glow like embers
-    col = mix(col, mix(col, vec3(1.0, 0.45, 0.30), 0.55), uOut * smoothstep(0.45, 1.0, r));
-    put(vec3(p, z), col * lit * mix(1.0, 1.25, uOut), h.y, step(0.994, e.y) * min(1.0, here * 2.0));
+    float lit = 0.022 + 0.045 * uCalm * (0.4 + 0.6 * exp(-home * 2.5)) * ember + here * (0.13 + 0.50 * alight(home)) * ember + 0.30 * m.w + here * (0.55 * crest * crest + 1.7 * ring.x) + 0.16 * ring.x + 2.0 * thrown;
+    lit *= mix(1.0, mix(0.50, 1.0, smoothstep(1.55, 0.65, dot(vec3(p, z) - uEye, uAhead))), inside); // the far side is seen edge on, and piles up
+    float open = clear(q, home), pink = cradle(q, dense);
+    lit *= mix(0.30, 1.0, open) * (0.60 + 0.80 * g.y * g.y);
+    vec3 col = cool(uKey + 0.12 * r + (0.16 * m.y - 0.05 * m.x) / (dense + 0.05), 0.10 + 0.75 * here + 0.55 * h.y * h.y + 0.5 * ring.x);
+    col = mix(col, vec3(0.86, 0.91, 1.0), 0.30 * m.z / (dense + 0.10));
+    col = warmed(col, r, uMass);
+    col = mix(col, vec3(1.0, 0.36, 0.44), min(1.0, pink * 1.6) * step(0.45, g.y));
+    lit *= 1.0 + 1.2 * pink;
+    col = mix(col, vec3(1.0, 0.66, 0.42), 0.55 * step(0.90, fract(g.x * 71.0)) * (1.0 - pink)); // here and there an old one
+    col = mix(col, vec3(0.94, 0.97, 1.0), clamp(0.30 * m.w + 0.20 * ring.x + 0.5 * thrown, 0.0, 0.7));
+    col = mix(col, mix(col, vec3(0.52, 0.30, 0.90), 0.5), smoothstep(0.55, 1.1, r));
+    put(vec3(p, z), col * lit * (1.0 + 1.1 * empty) * mix(1.0, 1.25, uOut), h.y, step(0.994, e.y) * min(1.0, here * 2.0));
   }`;
 
   // what is in the air just now: streaks, each from where its star is to where it was
@@ -252,7 +289,7 @@
       if (abs(d) > 0.10) continue;
       float off = abs(a - mod(run.x, 6.28318)); off = min(off, 6.28318 - off);
       bool note = run.w > 1.5;
-      float wide = note ? 0.040 : 0.15 + 0.05 * r;
+      float wide = note ? 0.060 + 0.11 * r : 0.15 + 0.07 * r;
       float lay = run.z * exp(-off * off / (wide * wide)) * exp(-d * d * 900.0) * uDt * more.y * 17.0 * smoothstep(1.0, 0.75, run.y / more.x * 0.98);
       if (note) add.z += lay * 0.24; else if (run.w > 0.5) add.y += lay * 0.17; else add.x += lay * 0.20;
       add.w += lay * (note ? 0.45 : 0.30);
@@ -270,23 +307,43 @@
   uniform float uHeart, uFloor, uMass;
   void main() {
     vec2 s = (vUV * 2.0 - 1.0) * vec2(uAspect, 1.0) / uZoom;
-    vec3 ray = normalize(uAhead + uRight * s.x + uUp * s.y), col = vec3(0.0);
+    vec3 ray = normalize(uAhead + uRight * s.x + uUp * s.y);
+    vec3 col = mix(vec3(0.010, 0.013, 0.034), vec3(0.002, 0.003, 0.010), smoothstep(-0.05, 0.55, ray.z));
     float t = (uFloor - uEye.z) / ray.z;
     if (t > 0.0) {
       vec2 p = (uEye + ray * t).xy / breath();
       float close = smoothstep(0.02, 0.22, t) * smoothstep(0.0, 0.05, abs(ray.z)), r = length(p);
       float c0 = cos(uSpin), s0 = sin(uSpin);
       vec2 q = mat2(c0, -s0, s0, c0) * p;       // as it lay before the disc turned
-      float th = atan(q.y, q.x) - uWind * r;    // unwound, as the map is
-      vec4 m = matter(th, r) * 0.40 + (matter(th - 0.06, r) + matter(th + 0.06, r) + matter(th, r - 0.02) + matter(th, r + 0.02)) * 0.15;
-      vec2 along = vec2(cos(th), sin(th)) * (0.7 + 1.1 * r);
-      float n = fbm(along * 2.1 + 3.0), c1 = fbm(q * 4.6 + n * 1.8 + uDrift);
-      float cloud = smoothstep(0.30, 0.86, n * 0.62 + c1 * 0.62), dense = m.x + m.y + m.z;
-      float dust = 1.0 - 0.7 * smoothstep(0.45, 0.75, fbm(along * 5.0 + q * 2.0 + 11.0)) * smoothstep(0.06, 0.2, r); // dark lanes in it
-      float body = dense * mix(0.35, 1.0, cloud) * dust, edge = smoothstep(1.25, 0.70, r) * close, crest = clamp((bass(r) - 0.32) * 1.7, 0.0, 1.0);
-      vec3 sea = mix(cool(uKey + 0.16 * r + (0.20 * m.y - 0.06 * m.x) / (dense + 0.05)), gold(r), 0.85 * smoothstep(0.24 * uMass, 0.04, r));
-      col += sea * edge * (body * (0.050 + 0.20 * alight(r) + 0.26 * crest * crest + 0.80 * rings(r).x) + 0.10 * rings(r).x + 0.07 * m.w * dust);
-      col = mix(col, col * vec3(1.35, 0.85, 0.80) + vec3(0.10, 0.02, 0.0) * body * edge, uOut * smoothstep(0.45, 1.0, r));
+      vec2 bent = q - silk(q - silk(q, vec2(0.5), r), vec2(0.5), r); // the stars are drawn into swirls, and so is this
+      float th = atan(bent.y, bent.x) - uWind * length(bent), rr = length(bent);
+      vec4 m = matter(th, rr) * 0.28 + (matter(th - 0.05, rr) + matter(th + 0.05, rr) + matter(th, rr - 0.018) + matter(th, rr + 0.018)) * 0.12
+             + (matter(th - 0.14, rr) + matter(th + 0.14, rr)) * 0.12;
+      float dense = m.x + m.y + m.z, puff = fbm(bent * 5.2 + uDrift * 0.6 + 2.0), curl = fbm(bent * 11.0 + puff * 2.2);
+      float cloud = 0.30 + 0.95 * smoothstep(0.28, 0.78, puff * 0.6 + curl * 0.5), open = clear(bent, rr), pink = cradle(bent, dense);
+      float body = dense * smoothstep(0.02, 0.75, dense) * cloud, edge = smoothstep(1.25, 0.60, r) * close, crest = clamp((bass(r) - 0.32) * 1.7, 0.0, 1.0);
+      float strong = 0.070 + 0.20 * alight(r) + 0.24 * crest * crest + 0.62 * rings(r).x;
+      vec3 sea = cool(uKey + 0.12 * r + (0.16 * m.y - 0.05 * m.x) / (dense + 0.05), body * 0.62 + 0.30 * rings(r).x);
+      sea = warmed(sea, r, uMass);
+      sea = mix(sea, vec3(0.42, 0.22, 0.80), 0.45 * smoothstep(0.55, 1.1, r));
+      col += sea * edge * body * strong * open * mix(1.0, 2.1, uOut);
+      col += mix(vec3(1.0, 0.24, 0.42), vec3(1.0, 0.70, 0.66), pink) * edge * pink * (0.16 + 0.70 * strong) * (0.4 + 0.8 * curl) * mix(0.4, 1.0, open);
+      vec3 veil = mix(vec3(0.95, 0.62, 0.46), cool(uKey + 0.1, 0.34), smoothstep(0.03, 0.30, r));
+      col += veil * edge * (0.022 + 0.055 * uMass * exp(-r * 3.0)) * (0.55 + 0.6 * puff) * mix(0.55, 1.0, open) * mix(1.0, 1.9, uOut); // light between the arms
+      col += sea * edge * (0.07 * rings(r).x + 0.05 * m.w);
+    }
+    // where this line of sight comes closest to the jet, and how much is sung there
+    float along = (uEye.z - dot(uEye, ray) * ray.z) / max(1.0 - ray.z * ray.z, 1e-3), bow = 0.0;
+    for (int i = 0; i < 2; i++) { // (the jet is bent, so look twice)
+      bow = (0.5 * (heard(1.0, along / 0.72) + heard(1.0, along / 0.72 + 0.06)) - 0.42) * 0.62 * smoothstep(0.02, 0.50, along);
+      vec3 o = uEye - vec3(bow, 0.0, 0.0);
+      along = (o.z - dot(o, ray) * ray.z) / max(1.0 - ray.z * ray.z, 1e-3);
+    }
+    if (along > 0.0 && along < 1.25) {
+      vec3 o = uEye - vec3(bow, 0.0, along), gap = o - ray * dot(o, ray);
+      float sung = heard(2.0, along / 0.72), wide = 0.012 + 0.050 * along;
+      float d2 = dot(gap, gap) / (wide * wide);
+      col += (mix(warm(uKey), vec3(1.0, 0.95, 0.88), exp(-d2 * 3.0)) * (0.34 * exp(-d2 * 2.2) + 0.075 * exp(-sqrt(d2) * 0.9))) * sung * sung * smoothstep(1.25, 0.6, along);
     }
     vec4 h = seen(vec3(0.0));
     if (h.w > 0.0) {
@@ -302,24 +359,31 @@
   ${M.GLSL_LIB}
   ${GLSL_SPACE}
   uniform float uPx;
-  out vec3 vCol;
+  out vec3 vCol; out float vGiant;
   void main() { // the night behind it all: faint, still, and the same for every sound
     vec2 h = hash22(vec2(float(gl_VertexID), 5.1)), g = hash22(vec2(float(gl_VertexID), 77.7));
     float z = h.x * 2.0 - 1.0, a = h.y * 6.28318, r = sqrt(1.0 - z * z);
     vec4 v = seen(uEye + vec3(cos(a) * r, sin(a) * r, z) * 40.0);
     gl_Position = v.w > 0.0 ? v : vec4(2.0, 2.0, 0.0, 1.0);
     gl_PointSize = max(1.0, uPx * (0.8 + g.x));
-    vCol = vec3(0.80, 0.86, 1.0) * (0.05 + 0.55 * g.x * g.x * g.x * g.x);
+    vGiant = 0.0;
+    vCol = mix(mix(vec3(1.0, 0.72, 0.50), vec3(1.0, 0.95, 0.88), smoothstep(0.0, 0.4, g.y)), vec3(0.62, 0.78, 1.0), smoothstep(0.5, 1.0, g.y)) * (0.05 + 0.75 * pow(g.x, 7.0));
   }`;
   const COPY_FRAG = M.FRAG_HEADER + `
   uniform sampler2D uSrc;
   void main() { fragColor = texture(uSrc, vUV); }`;
   const SHOW_FRAG = M.FRAG_HEADER + M.GLSL_LIB + `
-  uniform sampler2D uSrc, uBloom;
+  uniform sampler2D uSrc, uBloom, uHalo;
   void main() {
-    vec3 col = texture(uSrc, vUV).rgb + texture(uBloom, vUV).rgb * 0.75;
-    float d = length(vUV - 0.5);
-    fragColor = vec4(aces(col * (1.0 - d * d * 0.5)), 1.0);
+    vec3 col = texture(uSrc, vUV).rgb + texture(uBloom, vUV).rgb * 0.50 + texture(uHalo, vUV).rgb * 0.34;
+    float d = length((vUV - 0.5) * vec2(1.0, 0.85));
+    col *= 1.0 - d * d * 0.62;
+    // highlights turn pale and creamy instead of burning out, and keep their hue on the way
+    float top = max(col.r, max(col.g, col.b)) + 1e-5;
+    vec3 hue = mix(col / top, vec3(1.0, 0.985, 0.96), 0.80 * smoothstep(0.75, 3.6, top));
+    col = hue * (1.0 - exp(-top * 1.45));
+    col = mix(col, col * col * (3.0 - 2.0 * col), 0.30);
+    fragColor = vec4(col + (hash12(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
   }`;
 
   const ease = (dt, t) => 1 - Math.exp(-dt / t), mix = (a, b, x) => a + (b - a) * x;
@@ -335,7 +399,7 @@
       const gl = glc.gl;
       const pStar = glc.program(POINT_FRAG, STAR_VERT), pThrow = glc.program(STREAK_FRAG, THROW_VERT), pMap = glc.program(MAP_FRAG), pGlow = glc.program(GLOW_FRAG);
       const pFar = glc.program(POINT_FRAG, FAR_VERT), pCopy = glc.program(COPY_FRAG), pShow = glc.program(SHOW_FRAG);
-      const bloom = M.makeBloom(glc, { div: 4, passes: 3 });
+      const bloom = M.makeBloom(glc, { div: 4, passes: 3 }), haloed = M.makeBloom(glc, { div: 14, passes: 4 });
       const vao = gl.createVertexArray();
       const map = glc.pingpong(MAPW, MAPH, { repeat: true });
       map.a.clear(); map.b.clear();
@@ -419,7 +483,7 @@
         }
         for (const k of [first, second]) if (k >= 0) { // a fifth apart, so the notes of a chord run side by side
           since[k] = 0;
-          fling((k * 7 % 12) / 12 * 2 * Math.PI + 0.26, NOTE, k === first ? 0.9 : 0.55, 0.72);
+          fling((k * 7 % 12) / 12 * 2 * Math.PI + 0.26 + bell() * 0.13, NOTE, k === first ? 0.9 : 0.55, 0.72);
         }
         // a held chord goes on feeding its threads, unseen but for what it leaves
         haze = on * (0.25 + 0.75 * ba.level) * (0.016 + 0.075 * tonal * ba.tone + 0.022 * ba.mid) * (1 + 1.6 * calm);
@@ -496,9 +560,9 @@
 
       return {
         resize(w, h) {
-          const sw = Math.ceil(w / 3), sh = Math.ceil(h / 3);
+          const small = h > 1300 ? 3 : 2, sw = Math.ceil(w / small), sh = Math.ceil(h / small); // it is all soft
           if (!main) { main = glc.target(w, h); glow = glc.target(sw, sh); } else { main.resize(w, h); glow.resize(sw, sh); }
-          bloom.resize(w, h);
+          bloom.resize(w, h); haloed.resize(w, h);
         },
         update(dt, audio) {
           dt = Math.min(dt, 0.05);
@@ -579,21 +643,22 @@
           gl.blendFunc(gl.ONE, gl.ONE);
           gl.bindVertexArray(vao);
           set(pFar).bind();
-          gl.drawArrays(gl.POINTS, 0, 3000);
+          gl.drawArrays(gl.POINTS, 0, 7000);
           set(pStar).bind();
           gl.drawArrays(gl.POINTS, 0, DISC + CORE + RIBBON);
           set(pThrow).f4v('uRun', runData).f4v('uRun2', runMore).bind();
           if (thrown.length) gl.drawArraysInstanced(gl.TRIANGLES, 0, EACH * 6, thrown.length);
           gl.disable(gl.BLEND);
 
-          bloom.render(main.tex, glc.width, glc.height, 0.60);
-          pShow.use().tex('uSrc', main.tex, 0).tex('uBloom', bloom.tex, 1);
+          bloom.render(main.tex, glc.width, glc.height, 0.70);
+          haloed.render(main.tex, glc.width, glc.height, 0.30);
+          pShow.use().tex('uSrc', main.tex, 0).tex('uBloom', bloom.tex, 1).tex('uHalo', haloed.tex, 2);
           glc.draw(pShow, target);
         },
         dispose() {
           for (const p of [pStar, pThrow, pMap, pGlow, pFar, pCopy, pShow]) p.dispose();
           if (main) { main.dispose(); glow.dispose(); }
-          bloom.dispose();
+          bloom.dispose(); haloed.dispose();
           map.dispose();
           gl.deleteTexture(soundTex);
           gl.deleteVertexArray(vao);
