@@ -457,7 +457,8 @@
 
       // ---- the music ----
       const hits = M.makeHits(), tension = M.makeTension(), rings = [];
-      let still = 0, pitchOf = 0.5, side = 1, rest = 0.3, spark = 0, whole = 0, second = false, present = 0, linked = false, ticks = 0, sectionAge = 0, lastForm = -1, event = 0, liftFast = 0.3, liftSlow = 0.3, strum = 0, drummed = 0, groove = 0, suits = 1, ringAge = 9, tightAge = 0, plucked = 0, alone = 0, beatAge = 0, crowd = 0;
+      const tired = [0, 0, 0, 0];
+      let still = 0, pitchOf = 0.5, side = 1, rest = 0.3, spark = 0, whole = 0, second = false, present = 0, linked = false, opened = 0, opening = 0, playing = 0, ticks = 0, sectionAge = 0, lastForm = -1, event = 0, liftFast = 0.3, liftSlow = 0.3, strum = 0, drummed = 0, groove = 0, suits = 1, ringAge = 9, tightAge = 0, plucked = 0, alone = 0, beatAge = 0, crowd = 0;
       let plume = Math.floor(Math.random() * FEATHERS.length), before = plume, blend = 1, plumeAge = 0, liftSeen = 0.3;
       const feel = [0.5, 0.45, 0.4], notes = new Float32Array(12);
       const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
@@ -528,20 +529,28 @@
         let struck = 0; for (let b = 2; b < 7; b++) struck = Math.max(struck, hits.band[b]);
         strum = Math.min(1, strum * Math.exp(-dt / 2.5) + 0.045 * struck);
         const rise = clamp01((liftFast - liftSlow) * 3), sing = clamp01((ba.tone * 1.6 - 0.25) / 0.65);
+        // the big part of a song is the tornado's: it opened up not long ago, and it's as full as this song gets
+        // (a song starting isn't its chorus: it takes a little while to know what big means in this one)
+        playing = still > 1.4 ? 0 : playing + dt;
+        opened = Math.max(opened * Math.exp(-dt / 8), smooth(rise));
+        const crest = smooth(clamp01((liftFast - 0.55) / 0.3)), big = crest * (0.55 + 0.60 * opened) * (0.4 + 0.6 * wide) * smooth(clamp01((playing - 12) / 12));
+        opening = rise > 0.55 && liftFast > 0.5 && playing > 18 ? 5 : Math.max(0, opening - dt);
         const fits = [
-          0.05 + 1.15 * smooth(rise) * (0.5 + 0.5 * wide),                            // funnel: it opens right up
-          thump * (0.45 + 0.5 * wide) * (1 - 0.6 * rise),                     // wheel: a groove, going round
+          Math.max(0.05 + 1.15 * smooth(rise) * (0.5 + 0.5 * wide), big),     // funnel: it opens right up, or this is the chorus
+          thump * (0.45 + 0.5 * wide) * (1 - 0.6 * rise) * (1 - 0.4 * big),   // wheel: a groove, going round
           strum * (0.40 + 0.60 * sing) * (1 - 0.35 * thump * wide),           // braid: many notes, weaving
           sing * (1 - thump) * (1 - 0.75 * strum) * 1.25,                       // planet: held chords, no drums
         ];
+        for (let i = 0; i < 4; i++) tired[i] *= Math.exp(-dt / 40);
+        const suit = i => fits[i] - 0.45 * tired[i]; // (one they've just made steps back for a while, so a song that suits one gets the others too)
         const was = drummed; drummed += ((beatAge < 1.6 ? 1 : 0) - drummed) * ease(dt, 1.2);
         event = Math.max(0, event - dt);
         groove = drummed > 0.8 && rise < 0.35 ? groove + dt : 0;
         if (groove > 8 && groove - dt <= 8) event = 4; // a beat that has settled in
         if (rise > 0.6 || (was < 0.5) !== (drummed < 0.5)) event = 4;
         const call = drop => {
-          let best = -1; fits.forEach((f, i) => { const x = f + (drop && i === 0 ? 0.5 : 0) - (i === lastForm ? 0.3 : 0); if (best < 0 || x > best) { best = x; suits = i; } });
-          lastForm = suits; form = FORMS[suits]; suits = Math.max(0.3, fits[lastForm]); event = 0;
+          let best = -1; fits.forEach((_, i) => { const x = suit(i) + (i === 0 && (drop || opening > 0) ? 0.5 : 0) - (i === lastForm ? 0.3 : 0); if (best < 0 || x > best) { best = x; suits = i; } });
+          lastForm = suits; tired[suits] = 1; opening = 0; form = FORMS[suits]; suits = Math.max(0.3, fits[lastForm]); event = 0;
           want.eye = 1; sectionAge = 0; whole = 0; second = false;
           birds.forEach((b, k) => { b.wait = drop ? 0 : (form.name === 'funnel' ? 0.8 : 1.8) * Math.random(); b.goal = null; }); // on a drop all at once, otherwise as they notice
           take(stage(form.name), true);
@@ -549,15 +558,16 @@
         const calm = (tension.tight < 0.2 || tightAge > 5) && still < 0.5, onset = beat.hit > 0.4 || thump < 0.3 && (struck > 0.2 || strum < 0.2);
         if (!want.eye) {
           // (or with no change at all, because the music suits one: the better it suits, the sooner)
-          const best = Math.max(...fits.filter((_, i) => i !== lastForm));
-          if (calm && onset && present > 0.5 && (event > 0 && sectionAge > 22 || best > 0.55 && sectionAge > 42 - 18 * clamp01((best - 0.6) / 0.5))) call();
+          const best = Math.max(...fits.map((_, i) => i === lastForm ? 0 : suit(i)));
+          if (calm && onset && present > 0.5 && (opening > 0 && tired[0] < 0.5 && sectionAge > 10 || event > 0 && sectionAge > 22 || best > 0.55 && sectionAge > 42 - 18 * clamp01((best - 0.6) / 0.5))) call();
         } else {
           // (counted from when it's all there: it stays to be looked at, unless the music falls away under it)
           if (length > 0.85 * form.length && birds.every(b => b.join.x > 0.35)) whole += dt;
           const stay = 8, over = fits[lastForm] < 0.5 * suits && whole > stay, moved = event > 0 && whole > stay, fell = sectionAge > 4 && (liftFast - liftSlow < -0.28 || present < 0.25);
           if (!second && whole > (form.name === 'funnel' ? 2 : 4) && (form.name === 'funnel' || form.name === 'planet')) { second = true; take(stage(form.name), true); } // and a second look at it
-          if ((over || moved || whole > stay + 5 || sectionAge > 26) && (onset || whole > stay + 7) || fell || still > 0.35) {
-            const next = Math.max(...fits.filter((_, i) => i !== lastForm));
+          if (opening > 0 && tired[0] < 0.5 && whole > 3 && calm && beat.hit > 0.4) { call(); linked = true; } // the chorus lands, and whatever they were making is swept up into the tornado
+          else if ((over || moved || whole > stay + 5 || sectionAge > 26) && (onset || whole > stay + 7) || fell || still > 0.35) {
+            const next = Math.max(...fits.map((_, i) => i === lastForm ? 0 : suit(i)));
             if (calm && !linked && present > 0.5 && next > 0.65 && (over || moved) && !fell) { call(); linked = true; } // the music has turned into something else, and so do they
             else {
               want.eye = 0; sectionAge = 0; event = 0; linked = false; if (beat.hit) push = 1.4;
