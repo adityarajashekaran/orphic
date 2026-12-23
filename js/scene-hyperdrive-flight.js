@@ -7,6 +7,9 @@
  *   EVERY SOUND HAS A PLACE, the same one always. The tunnel's sixteen rails make eight
  *     lanes, mirrored: bass is the road under you, voices and guitars run along the
  *     walls, air is overhead. Between the rails are panels of glass that light in turn.
+ *   EVERY STRIKE IS ITS OWN PACKET of light, with dark on either side. The faster they
+ *     come the shorter they get, and they take turns on the left and right walls, so a
+ *     fast strum reads as strokes and not as a glow.
  *   A KICK is a surge: light leaves you and shoots forward. A SNARE is a gate that you
  *     pass through. One goes in, the other comes out, so they never look alike.
  *   THE VOICE IS YOUR WINGS: strands of light on either side of you, all the way to the
@@ -29,9 +32,10 @@
 (function () {
   'use strict';
   const M = window.ORPHIC;
-  const COLS = 256, NOTES = 60, ROWS = 10 + NOTES, RATE = 100;   // the history: columns a second
-  const KICK = 8, MELODY = 9, STRINGS = 10;   // rows: 8 bands, these, then a row per semitone
-  const PULSE = 17;                          // how fast light runs ahead, units a second
+  const COLS = 256, NOTES = 60, ROWS = 21 + NOTES, RATE = 100;   // the history: columns a second
+  const KICK = 16, MELODY = 17, VOICE = 18, STRINGS = 21; // rows: 8 bands on the left wall, 8 on the
+  // right, these, 3 strands of voice, then a semitone each
+  const PULSE = 21;                          // how fast light runs ahead, units a second
   const STARS = 5200, DEPTH = 96;            // the star field repeats after DEPTH units
   const WING = 180, TUBE = [170, 96], GATES = 6;
 
@@ -43,7 +47,7 @@
 
   const GLSL_FLIGHT = `
   const float END = 30.0, PULSE = ${PULSE.toFixed(1)}, DEPTH = ${DEPTH.toFixed(1)};
-  uniform float uPath[4], uS, uRadius, uZoom, uAspect, uRoll, uBeat, uTight, uJump, uOpen, uKey, uHead, uFast;
+  uniform float uPath[4], uS, uRadius, uZoom, uAspect, uRoll, uBeat, uTight, uJump, uOpen, uKey, uHead, uFast, uCrowd;
   uniform vec3 uShape; // corners of the old and new tunnel (0 = round), and how far between
   uniform sampler2D uHist;
   // sideways drift of the path d ahead, seen from a ship pointing along it
@@ -140,9 +144,10 @@
     float away = exp(-vD / 20.0) * smoothstep(0.45, 1.1, vD), haze = exp(-vD / 26.0) * smoothstep(END + 8.0, END - 8.0, vD);
     float side = 1.0 + uPan[int(b)] * sign(vTh) * 0.7;      // left and right, as in the mix
 
-    float now = heard(b, vD) * side;
+    float row = b + 8.0 * step(0.0, vTh);
+    float now = heard(row, vD) * side;
     float mid = (cell + 0.5) * PANE - uS;                    // a panel lights as one
-    float lit = heard(b, max(mid, 1.0)) * side;
+    float lit = heard(row, max(mid, 1.0)) * side;
     float kick = heard(${KICK.toFixed(1)}, vD), rest = 1.0 - 0.62 * uBeat; // a beat makes room for itself
     float dark = (1.0 - 0.93 * uTight) * (1.0 - 0.85 * uJump);
 
@@ -153,12 +158,15 @@
     float halo = exp(-(0.5 - abs(lane - 0.5)) * wide * 9.0);
 
     // rails and hoops carry the sound
-    vec3 col = edge * (rail * (0.16 + 2.6 * now * now * rest + 2.4 * kick) + hoop * (0.10 + 0.9 * now * rest + 1.8 * kick)) * haze;
+    vec3 col = edge * (rail * (0.14 + 3.0 * now * now * rest + 2.4 * kick) + hoop * (0.10 + 0.9 * now * rest + 1.8 * kick)) * haze;
     col += edge * halo * (0.35 * now * now * rest + 0.30 * kick) * away;
     // glass between them, each pane a little different
     float inset = smoothstep(0.02, 0.10, 0.5 - abs(lane - 0.5)) * smoothstep(0.02, 0.10, 0.5 - abs(along - 0.5));
     float pane = 0.25 + 0.95 * hash12(vec2(mod(cell, 600.0), b + 8.0 * step(0.0, vTh)));
-    col += hue * inset * pane * lit * lit * lit * 0.46 * rest * away;
+    col += hue * inset * pane * lit * lit * 0.62 * rest * away;
+    // the crest of a stroke is near white, so it shows on the darkest glass
+    float crest = smoothstep(0.42, 0.85, now);
+    col += mix(hue, vec3(1.0, 0.96, 0.94), 0.40) * crest * (0.46 * (0.4 + 0.6 * inset) + 1.1 * rail + 0.8 * hoop) * rest * away;
     // a string for every semitone, at its own height on the wall
     float semis = NOTE[int(b) + 1] - NOTE[int(b)], n = NOTE[int(b)] + lane * semis, own = floor(n + 0.5);
     float strings = 0.0;
@@ -169,7 +177,7 @@
     }
     // broad bands of light on the walls: what the eye reads the speed from
     float band = abs(fract((vD + uS) / 1.6 + 0.5) - 0.5) * 1.6;
-    col += edge * exp(-band * band * 60.0) * (0.10 + 0.10 * uFast + 0.55 * uBeat) * away;
+    col += edge * exp(-band * band * 60.0) * ((0.10 + 0.10 * uFast) * (1.0 - 0.7 * uCrowd) + 0.55 * uBeat) * away;
     // the surge
     col += mix(hue, vec3(1.0, 0.95, 0.9), 0.35) * kick * kick * 0.85 * away * (1.0 - 0.45 * x / 8.0);
     col += edge * (rail * 1.6 + hoop * 1.2 + halo * 0.25) * uBeat * haze;
@@ -211,7 +219,7 @@
     } else {
       float sky = 0.12 + 1.9 * uOpen + 2.2 * uJump;
       vCol = mix(vec3(0.80, 0.88, 1.0), neon(uKey + h.y), 0.35 + 0.35 * uJump) * sky * (0.35 + 0.9 * h.y * h.y) * (0.7 + 0.6 * uAir);
-      if (inside) vCol = mix(vec3(0.85, 0.92, 1.0), laneColour(g.x * 8.0), 0.4) * (0.15 + 1.2 * uFast) * (0.3 + 0.8 * h.y) * (1.0 - 0.6 * uTight);
+      if (inside) vCol = mix(vec3(0.85, 0.92, 1.0), laneColour(g.x * 8.0), 0.4) * (0.15 + 1.2 * uFast) * (1.0 - 0.6 * uCrowd) * (0.3 + 0.8 * h.y) * (1.0 - 0.6 * uTight);
       vCol *= 1.0 - 0.55 * uTight;
     }
     vCol *= fade;
@@ -235,7 +243,7 @@
   }
   vec3 place(float d, float n) { // where strand n is, and how loud
     float k = mod(n, 3.0), side = n < 2.5 ? -1.0 : 1.0;
-    float lvl = flowing(3.0 + k, d), y = flowing(${MELODY.toFixed(1)}, d);
+    float lvl = flowing(${VOICE.toFixed(1)} + k, d), y = flowing(${MELODY.toFixed(1)}, d);
     float turn = k * 2.0944 + d * 0.55 - uFlow;
     float apart = 0.025 + 0.15 * lvl;
     vec2 p = vec2(uRadius * 0.60, -0.48 + 0.95 * y);
@@ -323,6 +331,11 @@
       let s = 0, speed = 1, open = 0.2, tight = 0, jump = 0, jumpTo = 0, lean = 0, leanTo = 0, roll = 0;
       let key = 0.1, keyTo = 0.1, world = 0, worldTo = 0, flow = 0, quiet = 1, kick = 0;
       live[MELODY] = 0.5;
+      const AUDIBLE = [0.12, 0.12, 0.11, 0.11, 0.09, 0.08, 0.07, 0.055]; // of energy
+      const packet = new Float32Array(16), rest = new Float32Array(8), struck = new Float32Array(8);
+      const crowd = new Float32Array(8), since = new Float32Array(8).fill(1), fade = new Float32Array(8).fill(0.12);
+      const usual = new Float32Array(8).fill(0.5), hold = new Float32Array(8), lit = new Float32Array(8);
+      let crowded = 0, sinceAny = 1, wall = 2, nextWall = 0, pluck = 0;
       const rain = new Float32Array(2), dB = new Float32Array(NOTES);
       let push = 0, pushTo = 0, fast = 0;
       let drift = 0, cloud = 0, cloudKey = 0.1; // the far sky, always slower than the music
@@ -335,7 +348,7 @@
           const x = LOWEST * Math.pow(2, semi / 12) / bin, i = Math.floor(x);
           return i + 1 < spec.length ? (spec[i] + (spec[i + 1] - spec[i]) * (x - i)) * 70 / 255 : 0;
         };
-        const room = 1 - 0.55 * clamp01((busy - 0.25) / 0.45); // in a full song they are only a shimmer
+        const room = (1 - 0.45 * clamp01((busy - 0.25) / 0.45)) * mix(1, 0.22 + 0.95 * pluck, clamp01(crowded * 1.6)); // strummed, they flash and die
         let top = 0;
         for (let n = 0; n < NOTES; n++) top = Math.max(top, dB[n] = at(n) + n * 0.25); // (treble is quieter by nature)
         for (let n = 0; n < NOTES; n++) {
@@ -343,7 +356,7 @@
           const peak = dB[n] >= (dB[n - 1] || 0) && dB[n] >= (dB[n + 1] || 0); // not its neighbours' spill
           const want = !peak ? 0 : clamp01((dB[n] - around - 6) / 9) * clamp01((dB[n] - top + 24) / 14) * clamp01((dB[n] - 12) / 12) * on * room;
           const r = STRINGS + n;
-          live[r] += (want - live[r]) * ease(dt, want > live[r] ? 0.030 : 0.12);
+          live[r] += (want - live[r]) * ease(dt, want > live[r] ? 0.020 : mix(0.12, 0.06, clamp01(crowded * 1.6)));
         }
       }
 
@@ -360,14 +373,66 @@
         live[MELODY] += ((at / sum - lo) / (hi - lo) - live[MELODY]) * ease(dt, 0.10);
       }
 
+      /** Packets of light, one for each thing struck. */
+      function strike(dt, ba) {
+        for (let i = 0; i < 16; i++) { // full for a moment, then it fades, slower while the note still rings
+          const b = i % 8;
+          if (lit[b] >= hold[b]) packet[i] *= Math.exp(-dt / (fade[b] * (0.75 + 0.6 * ba.env[b])));
+        }
+        for (let b = 0; b < 8; b++) { since[b] += dt; lit[b] += dt; crowd[b] *= Math.exp(-dt / 1.2); }
+        sinceAny += dt;
+        pluck *= Math.exp(-dt / 0.11);
+        crowded += (Math.max(...crowd.subarray(2)) - crowded) * ease(dt, 0.5);
+        let best = 0;
+        for (let b = 0; b < 8; b++) {
+          struck[b] = ba.energy[b] > AUDIBLE[b] ? ba.onset[b] : 0;
+          if (b > 1) best = Math.max(best, struck[b]);
+        }
+        if (best) {
+          nextWall = 1 - nextWall;
+          wall = sinceAny < 0.42 ? nextWall : 2;                         // 0 left, 1 right, 2 both
+          pluck = Math.max(pluck, 0.5 + 0.5 * best);
+          sinceAny = 0;
+        }
+        for (let b = 0; b < 8; b++) {
+          if (!struck[b]) continue;
+          const lead = b < 2 ? 1 : Math.pow(struck[b] / best, 1.5);  // the loudest band leads
+          const power = (0.70 + 0.30 * struck[b]) * (0.35 + 0.65 * lead);
+          crowd[b] += (1 - crowd[b]) * clamp01((0.9 - since[b]) / 0.6) * 0.45;
+          // as long as the usual gap in this lane allows. (Not the gap just before: a quick
+          // flick would cut short whatever came after it.)
+          if (since[b] > 0.09) usual[b] += (Math.min(since[b], 0.8) - usual[b]) * 0.35;
+          fade[b] = Math.max(0.060, Math.min(0.24, usual[b] * 0.36));
+          hold[b] = Math.min(0.055, usual[b] * 0.14);
+          since[b] = 0;
+          const left = b < 2 || wall !== 1 ? 1 : 0.12, right = b < 2 || wall !== 0 ? 1 : 0.12;
+          for (let k = b - 1; k <= b + 1; k++) {                     // and spills into the lanes beside it
+            if (k < 0 || k > 7 || (b < 2) !== (k < 2)) continue;
+            const spill = k === b ? 1 : 0.62;
+            if (k !== b && !struck[k]) { fade[k] = fade[b]; hold[k] = hold[b]; }
+            lit[k] = 0;
+            packet[k] = Math.max(packet[k], power * left * spill);
+            packet[k + 8] = Math.max(packet[k + 8], power * right * spill);
+          }
+        }
+      }
+
       function hear(dt, ba) {
         const on = 1 - ba.quiet;
+        strike(dt, ba);
         for (let b = 0; b < 8; b++) {
-          const x = clamp01((ba.env[b] - 0.28) / 0.62);
-          const there = 0.52 * clamp01((ba.energy[b] - 0.05) / 0.22); // steady sounds keep a glow
-          const want = Math.min(1, Math.max(there, x * x * (3 - 2 * x)) + 0.30 * hits.band[b]) * on;
-          live[b] += (want - live[b]) * ease(dt, want > live[b] ? 0.030 : 0.20);
+          const x = clamp01((ba.env[b] - 0.28) / 0.62), level = x * x * (3 - 2 * x);
+          // between strikes a lane shows its level, less and less as strikes crowd together
+          const there = 0.50 * clamp01((ba.energy[b] - 0.05) / 0.22);
+          const calm = Math.max(there, level) * (1 - 0.88 * Math.max(crowd[b], 0.8 * crowded)) * on;
+          rest[b] += (calm - rest[b]) * ease(dt, calm > rest[b] ? 0.03 : 0.10);
+          live[b] = Math.max(rest[b], packet[b] * on);
+          live[b + 8] = Math.max(rest[b], packet[b + 8] * on);
           pan[b] += (ba.pan[b] - pan[b]) * ease(dt, 0.25);
+          if (b > 2 && b < 6) {
+            const sung = Math.min(1, Math.max(there, level) * (1 - 0.50 * crowded) + 0.30 * hits.band[b]) * on, r = VOICE + b - 3;
+            live[r] += (sung - live[r]) * ease(dt, sung > live[r] ? 0.030 : 0.20);
+          }
         }
         melody(dt, ba);
         const beat = hits.now;
@@ -446,13 +511,13 @@
         drift += dt * (0.008 + 0.010 * fast);
         cloud += (open * (1 - 0.8 * tight) - cloud) * ease(dt, 2.2);
         cloudKey += (key - cloudKey) * ease(dt, 5);
-        flow += dt * (0.5 + 2.2 * (live[3] + live[4] + live[5]) / 3);
+        flow += dt * (0.5 + 2.2 * (live[VOICE] + live[VOICE + 1] + live[VOICE + 2]) / 3);
       }
 
       function set(prog) {
         return prog.use().fv('uPath', path).f('uS', s % (DEPTH * 5)).f('uRadius', mix(1.25, 2.1, open)).f('uZoom', mix(1.16 - 0.16 * fast, 0.74, jump))
           .f('uAspect', glc.width / glc.height).f('uRoll', roll).f('uBeat', lean).f('uTight', tight).f('uJump', Math.min(1, jump))
-          .f('uOpen', open).f('uKey', (key + world) % 1).f('uFast', fast).f('uHead', head + due + 0.5).v3('uShape', from, to, morph * morph * (3 - 2 * morph))
+          .f('uOpen', open).f('uKey', (key + world) % 1).f('uFast', fast).f('uCrowd', crowded).f('uHead', head + due + 0.5).v3('uShape', from, to, morph * morph * (3 - 2 * morph))
           .tex('uHist', histTex, 0);
       }
 
@@ -479,7 +544,7 @@
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, COLS, ROWS, gl.RED, gl.FLOAT, hist);
           const px = 1.15 / Math.min(glc.height, 1400);
 
-          set(pSky).f('uDrift', drift).f('uCloud', cloud).f('uCloudKey', cloudKey + world).f('uGlow', (0.55 + 0.45 * open + 0.35 * live[4] + 1.4 * jump) * (1 - 0.55 * quiet));
+          set(pSky).f('uDrift', drift).f('uCloud', cloud).f('uCloudKey', cloudKey + world).f('uGlow', (0.55 + 0.45 * open + 0.35 * live[VOICE + 1] + 1.4 * jump) * (1 - 0.55 * quiet));
           glc.draw(pSky, sky);
           pCopy.use().tex('uSrc', sky.tex, 0);
           glc.draw(pCopy, main);
