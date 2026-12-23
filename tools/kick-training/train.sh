@@ -1,6 +1,6 @@
 #!/bin/bash
 # labels in gold.json and snares.json -> new-kick-model.js. A few minutes on 8 cores.
-# HOLDS="none ppc" also trains models that never heard ppc, for uh.cjs.
+# HOLDS="none <name>" also trains models that never heard that song, for uh.cjs.
 set -e; cd "$(dirname "$0")"; PY=${PY:-demucs/venv/bin/python}; HOLDS=${HOLDS:-none}; J=${J:-8}
 mkdir -p Dmash Vmash Wmash Smash models; rm -f kset_early.npz kset_late.npz sn.npz models/*_none_0.json
 V=D xargs -P $J -n 3 node mash.cjs < jobs.txt

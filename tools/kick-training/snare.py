@@ -2,13 +2,15 @@ import sys;sys.path.insert(0,__import__('os').path.dirname(__import__('os').path
 import net;from net import *
 torch.set_num_threads(1)
 G=json.load(open(S+'gold.json'));Q=json.load(open(S+'snares.json'));SN={};MS={}
+FIX=json.load(open(S+'fixes.json')) if os.path.exists(S+'fixes.json') else {}
+KICKS=[n for n,f in FIX.items() if f.get('kicksOnly')] # songs whose snares aren't labelled well enough to learn from
 for n in Q:
     s=[];m=[0.0]+Q[n].get('skip',[])
     for t in Q[n]['snares']:
-        if 'skip' not in Q[n] and (s and t-s[-1]<.14 or (n=='limit' and t<11) or n in('badguy','songB')):m.append(t) # doubtful, unless tapped by hand
+        if 'skip' not in Q[n] and (s and t-s[-1]<.14 or n in KICKS):m.append(t) # doubtful, unless tapped by hand
         else:s.append(t)
     SN[n]=s;MS[n]=m
-for n,f in (json.load(open(S+'fixes.json')) if os.path.exists(S+'fixes.json') else {}).items():
+for n,f in FIX.items():
     g=f.get('unscoredSnares')
     if g and n in MS:MS[n]+=[i*g['every']+g['from'] for i in range(g['count'])]
 QUIET=[n for n in Q if not Q[n]['snares'] and not G[n]['T']]
@@ -31,7 +33,7 @@ def clips():
     for d in('Dmash/','Vmash/','Wmash/'):
         for f in sorted(glob.glob(S+d+'*.bin')):
             a,b,g=os.path.basename(f)[:-4].split('_')
-            if a.startswith('syn') or a=='songB' or b=='songB':continue
+            if a.startswith('syn') or a in KICKS or b in KICKS:continue
             # N: nothing in it is a drum (guitar clips, songs with their drums taken out)
             yield a,b,'N' if d=='Dmash/' and (g=='nodrums' or b.startswith('gtr') or b in QUIET) else d[0],np.fromfile(f,np.float32).reshape(-1,8)
     for f in sorted(glob.glob(S+'Smash/*.bin')):

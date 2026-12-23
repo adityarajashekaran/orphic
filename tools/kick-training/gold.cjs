@@ -1,7 +1,7 @@
 // final labels: T = kicks, M = not scored. attack times
 const lab=require('./lab.cjs'),fs=require('fs');const names=Object.keys(require('./songs.json')),taps=require('./taps.cjs');
 // fixes.json (optional, local): corrections to a song's automatic labels
-const F=__dirname+'/fixes.json',FIX=fs.existsSync(F)?JSON.parse(fs.readFileSync(F)):{};
+const FIX=require('./fixes.cjs');
 const out={};for(const n of names){const r=lab(n),fix=FIX[n]||{};let T=[],M=[];
  if(fix.kicks){T=[...fix.kicks]}
  else{for(const k of r.kicks){if(T.length&&k.t-T.at(-1)<.079)continue;T.push(k.t)}

@@ -1,6 +1,6 @@
-// shipped engine on the ppc chorus under live-like changes: snares caught (of 9 taps) and what the scene does with them
+// shipped engine under live-like changes: kicks caught and false hits. SONGS=a,b picks the songs
 const R=require('path').join(__dirname,'../..');const fs=require('fs');const{play}=require((process.env.H||R)+'/tools/band-harness.cjs'),{rd}=require('./dsp.cjs');
-const songs=(process.env.SONGS||'ppc').split(',');const G=require('./gold.json');const Q=require('./snares.json'),K=require(R+'/tools/kick-taps.json');
+const songs=(process.env.SONGS||Object.keys(require('./songs.json'))[0]).split(',');const G=require('./gold.json');
 const res=(p,a,b)=>{const n=Math.floor(p.length*b/a),o=new Float32Array(n);for(let i=0;i<n;i++){const x=i*a/b,j=x|0,f=x-j;const y0=p[j-1]||0,y1=p[j]||0,y2=p[j+1]||0,y3=p[j+2]||0;o[i]=y1+.5*f*(y2-y0+f*(2*y0-5*y1+4*y2-y3+f*(3*(y1-y2)+y3-y0)))}return o};
 const shelf=(p,sr,hz,db)=>{const g=Math.pow(10,db/20),a=1-Math.exp(-2*Math.PI*hz/sr);let l=0;return p.map(v=>{l+=a*(v-l);return l+(v-l)*g})};
 const loudFirst=(p,sr,db)=>{const g=Math.pow(10,db/20),n=8*sr,o=new Float32Array(p.length);for(let i=0;i<p.length;i++)o[i]=p[i];const s=20*sr;for(let i=0;i<n;i++)o[i+sr*10|0]=p[(s+i)%p.length];for(let i=19.6*sr|0;i<p.length;i++)o[i]=p[i]*g;return o};
