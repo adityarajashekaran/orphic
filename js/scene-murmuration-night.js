@@ -13,9 +13,13 @@
  *   notes    a bright thread down the body, each register in its own lane across it
  *   hats     sparks on single birds along the edges
  *   bass     slow swells of light, and rings on the water
- *   fullness one ribbon out over the water, or several streams circling over your head
- *   holding back, and the drop   it winds into a dark ball, then bursts into streams
+ *   fullness one body roaming the water, or four groups that split, cross and rejoin
+ *   holding back, and the drop   it winds into a ball, bursts, and spins up into a funnel
  *   silence  it comes down until it nearly meets its own reflection
+ *
+ * Nothing is tied down: the flock roams, each group steers for itself, and you glide after
+ * them. The funnel is an event, a few bars at a time. When it was the resting state of every
+ * full passage, the birds stopped being free.
  */
 (function () {
   'use strict';
@@ -23,8 +27,8 @@
   const BIRDS = 260000, STREAMS = 4;
   const PATH = 256;         // samples along a leader's recent path
   const HEARD = 256, ROWS = 10, TICK = 0.01; // the last 2.5 s of light: eight bands, kick, snare
-  const EYE = 5;            // m above the water
   const RINGS = 5;
+  const BODY = 60;          // m from the first bird of a group to the last
 
   const NOISE3 = `
   uvec3 mixed(uvec3 v) {
@@ -147,10 +151,10 @@
 
   const SHOW_FRAG = M.FRAG_HEADER + M.GLSL_LIB + `
   uniform sampler2D uSrc, uMirror, uBloom, uHalo;
-  uniform vec3 uRight, uUp, uFwd, uAir;
+  uniform vec3 uRight, uUp, uFwd, uEye, uAir;
   uniform vec4 uRings[${RINGS}];    // where on the water, how far out, how strong
   uniform vec2 uRes;
-  uniform float uAspect, uZoom, uTime, uGlow, uAhead;
+  uniform float uAspect, uZoom, uTime, uGlow;
   void main() {
     vec2 q = (vUV * 2.0 - 1.0) * vec2(uAspect, 1.0) / uZoom;
     vec3 d = normalize(uFwd + uRight * q.x + uUp * q.y);
@@ -158,8 +162,8 @@
     float up = abs(d.y);
     vec3 air = uAir * 1.7 * (0.9 + 5.0 * exp(-up * 6.0) * (0.45 + uGlow) + 1.2 * exp(-up * 1.8)); // the air over the water holds a little of the light
     if (d.y < 0.0) {
-      float t = ${EYE}.0 / max(-d.y, 1e-3);
-      vec2 w = d.xz * t + vec2(0.0, uAhead);
+      float t = uEye.y / max(-d.y, 1e-3);
+      vec2 w = uEye.xz + d.xz * t;
       float far = exp(-t / 150.0);
       vec2 n = (vec2(vnoise(w * vec2(0.30, 0.9) + uTime * 0.22), vnoise(w * vec2(0.26, 1.1) - uTime * 0.19 + 40.0)) - 0.5) * 0.010;
       for (int i = 0; i < ${RINGS}; i++) {
@@ -178,11 +182,14 @@
       col += m / sum * mix(0.35, 0.80, graze) + air * mix(0.25, 0.85, graze);
       col += uAir * length(n) * 60.0 * (0.2 + uGlow);
     } else {
-      col += air;
+      // a few faint, fixed stars: without them you couldn't tell the flock is going anywhere
+      vec2 g = vec2(atan(d.x, d.z) * 28.0, asin(d.y) * 28.0), c = floor(g), h = vec2(hash12(c), hash12(c + 71.3));
+      float dot_ = length((g - c - 0.15 - 0.7 * h) * vec2(cos(asin(d.y)), 1.0)) * uRes.y * uZoom / 56.0;
+      col += air + (uAir * 3.0 + 0.16) * step(0.72, hash12(c + 13.7)) * h.x * h.x * exp(-dot_ * dot_ * 0.8) * smoothstep(0.02, 0.30, d.y);
     }
     // bright light keeps its colour, and only the very brightest goes pale
     float m = max(col.r, max(col.g, col.b)) + 1e-4;
-    col = mix(col / m, vec3(1.0), 0.40 * smoothstep(1.2, 6.0, m)) * (1.0 - exp(-1.25 * m));
+    col = mix(col / m, vec3(1.0), 0.28 * smoothstep(1.5, 8.0, m)) * (1.0 - exp(-1.45 * m / (1.0 + 0.32 * m)));
     vec2 v = vUV - 0.5;
     col *= 1.0 - 0.5 * dot(v, v);
     col += (hash12(vUV * uRes) - 0.5) / 200.0;
@@ -227,44 +234,60 @@
       const pathTex = table(PATH, STREAMS, gl.RGBA32F, gl.RGBA), heardTex = table(HEARD, ROWS, gl.R32F, gl.RED);
       const pathData = new Float32Array(PATH * STREAMS * 4), heard = new Float32Array(HEARD * ROWS), glow = new Float32Array(ROWS);
 
-      // ---- the flight. Its clock is its own: when the flock surges, that clock runs faster ----
+      // ---- the flight: nothing is tied down. The heart of the flock roams over the water, and
+      // four groups each steer for themselves around it, crossing, peeling off and coming back ----
       const KEEP = 700, STEP = 0.02, trails = new Float32Array(KEEP * STREAMS * 4);
-      let wide = 0.2, head = 0, owed = 0, phase = Math.random() * 6, turn = Math.random() * 50, now = 0;
-      const eye = heavy(0), split = heavy(0), tight = heavy(0), low = heavy(0), tune = heavy(0), size = heavy(7), whipX = heavy(0), whipY = heavy(0);
-      const yaw = heavy(0), pitch = heavy(0.13), zoom = heavy(1.62), gaze = heavy(0), gather = heavy(0), glide = heavy(0);
-      const banks = Array.from({ length: STREAMS }, () => heavy(0)), was = Array.from({ length: STREAMS }, () => null);
-      const want = { eye: 0, gaze: 0, split: 0, tight: 0, low: 0, tune: 0, rate: 0.6 };
-      let length = 8, longer = 8;
+      const luck = Math.random() * 500;
+      let wide = 0.2, head = 0, owed = 0, clock = luck, turn = Math.random() * 50, now = 0;
+      const eye = heavy(0), split = heavy(0), tight = heavy(0), low = heavy(0), tune = heavy(0), size = heavy(7), veer = heavy(0), pace = heavy(14);
+      const zoom = heavy(1.5), gaze = heavy(0), gather = heavy(0);
+      const want = { eye: 0, gaze: 0, split: 0, tight: 0, low: 0, tune: 0, pace: 14 };
+      const heart = { p: [0, 22, 0], v: [0, 0, 14], h: Math.random() * 6.28, y: 22 };
+      const birds = Array.from({ length: STREAMS }, (_, k) => ({ p: [k, 22, 0], v: [0, 0, 14], round: k * 1.57, spin: k * 2.4, bank: heavy(0), was: null }));
+      let length = 3.5, push = 0, surge = 0;
 
+      const drift = (t, a) => 0.62 * Math.sin(t + a) + 0.38 * Math.sin(1.73 * t + 2.1 * a); // -1..1, never quite repeating
       function fly(dt) {
-        phase += dt * 0.42 * (1 + 1.1 * tight.x);
-        tune.go(want.tune, 0.5, dt); whipX.go(0, 1.1, dt); whipY.go(0, 1.1, dt);
+        clock += dt;
+        const E = clamp01(eye.x), S = clamp01(split.x), L = clamp01(low.x), G = clamp01(gather.x), go = 1 + 0.9 * surge;
+        tune.go(want.tune, 0.6, dt); veer.go(0, 0.9, dt);
+        // the heart: a wandering turn, a wandering height
+        const speed = pace.x * (1 - 0.72 * E) * (1 - 0.65 * G) * go;
+        heart.h += ((0.30 + 0.22 * wide) * 1.5 * drift(clock * 0.27, luck) + veer.x) * (1 - 0.6 * E) * dt;
+        const high = mix(mix(16, 19, wide) + (6 + 8 * wide) * drift(clock * 0.33, luck + 9) + 0.8 * tune.x, 7, L);
+        const y = heart.y; heart.y += (Math.max(6, high) - heart.y) * ease(dt, 1.1);
+        heart.v = [Math.sin(heart.h) * speed, (heart.y - y) / dt, Math.cos(heart.h) * speed];
+        for (let c = 0; c < 3; c++) heart.p[c] += heart.v[c] * dt;
+        heart.p[1] = heart.y;
         head = (head + 1) % KEEP;
-        const E = eye.x, S = split.x, T = 1 - 0.25 * tight.x, L = low.x;
         for (let k = 0; k < STREAMS; k++) {
-          const f = phase + S * (k * 2 * Math.PI / STREAMS + 0.25 * Math.sin(phase * 0.31 + k)), odd = k % 2 ? 1 : -1;
-          // out over the water
-          const ax = 34 * T * (0.85 * Math.sin(f) + 0.30 * Math.sin(2.17 * f + 1.3));
-          const ay = mix(21, 6.5, L) + 9 * T * (1 - 0.8 * L) * (0.7 * Math.sin(1.63 * f + 0.6) + 0.35 * Math.sin(2.9 * f)) + S * odd * 4;
-          const az = 66 + 17 * T * (0.8 * Math.cos(0.83 * f) + 0.3 * Math.sin(1.9 * f + 2));
-          // a great turning funnel that stands on the water: narrow at its foot, and its top sweeps over you
-          const lvl = k / (STREAMS - 1), g = phase * 1.15 + k * 2.4;
-          const R = (8 + 27 * Math.pow(lvl, 0.9) + 1.5 * Math.sin(1.7 * phase + k * 2)) * T;
-          const bx = R * 1.15 * Math.cos(g) + 5 * Math.sin(0.5 * phase + 1.6 * lvl), by = 7 + 29 * lvl + 2.2 * Math.sin(g + 0.6 * phase + k), bz = 68 - 6 * wide + R * Math.sin(g);
-          const x = mix(ax, bx, E) + whipX.x * (1 - 0.3 * E), y = mix(ay, by, E) + (tune.x + whipY.x) * (1 - 0.6 * L) * (1 - 0.45 * E), z = mix(az, bz, E);
+          const b = birds[k], own = k % 2 ? -1 : 1;
+          b.round += own * (0.55 + 0.13 * k) * (0.8 + 0.5 * wide) * go * dt;
+          const away = mix(3, 19 + 14 * drift(clock * 0.19, k * 7 + luck), S) * (1 - 0.7 * G);
+          const to = [away * Math.cos(b.round), 0.42 * away * Math.sin(1.31 * b.round + k * 2), away * Math.sin(b.round)];
+          let a = [0, 0, 0], big = 0;
+          for (let c = 0; c < 3; c++) { a[c] = (heart.v[c] + (heart.p[c] + to[c] - b.p[c]) * 1.2 - b.v[c]) * 2.4; big += a[c] * a[c]; }
+          big = Math.min(1, 70 / Math.sqrt(big + 1e-6)); // (a bird can only turn so hard)
+          for (let c = 0; c < 3; c++) { b.v[c] += a[c] * big * dt; b.p[c] += b.v[c] * dt; }
+          if (b.p[1] < 5) { b.p[1] += (5 - b.p[1]) * ease(dt, 0.2); b.v[1] = Math.max(b.v[1], 0); }
+          // now and then they wind up into a funnel that stands on the water, faster at the foot
+          const lvl = k / (STREAMS - 1), wideR = 8 + 27 * Math.pow(lvl, 0.9) + 1.5 * Math.sin(0.5 * clock + k * 2);
+          b.spin += 23 / (wideR + 6) * go * dt;
+          const f = [heart.p[0] + wideR * 1.15 * Math.cos(b.spin), 7 + 29 * lvl + 2.2 * Math.sin(b.spin + 0.3 * clock + k), heart.p[2] + wideR * Math.sin(b.spin)];
+          const at = [0, 1, 2].map(c => mix(b.p[c], f[c], E));
           let bank = 0;
-          if (was[k]) {
-            const to = Math.atan2(x - was[k][0], z - was[k][2]);
-            let d = to - was[k][3]; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
-            bank = banks[k].go(Math.max(-1.1, Math.min(1.1, d / dt * 0.7)), 0.7, dt);
-            was[k] = [x, y, z, to];
-          } else was[k] = [x, y, z, 0];
-          trails.set([x, y, z, bank], (k * KEEP + head) * 4);
+          if (b.was) {
+            const dir = Math.atan2(at[0] - b.was[0], at[2] - b.was[2]);
+            let d = dir - b.was[3]; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
+            bank = b.bank.go(Math.max(-1.1, Math.min(1.1, d / dt * 0.7)), 0.7, dt);
+            b.was = [at[0], at[1], at[2], dir];
+          } else b.was = [at[0], at[1], at[2], 0];
+          trails.set([at[0], at[1], at[2], bank], (k * KEEP + head) * 4);
         }
       }
       for (let i = 0; i < KEEP; i++) fly(STEP);
 
-      const mid = [0, 21, 66], seen = [0, 21, 66];
+      const mid = [...heart.p], seen = [...heart.p];
       function layPaths() {
         const span = length / STEP / (PATH - 1), part = owed / STEP;
         mid.fill(0);
@@ -281,22 +304,42 @@
         if (down > 0.001) for (let o = 1; o < pathData.length; o += 4) pathData[o] = mix(pathData[o], 2.5 + 0.22 * pathData[o], down);
       }
 
+      // ---- you: gliding over the water after them. The flock crosses the frame, and your head turns to follow ----
       let R = [1, 0, 0], U = [0, 1, 0], F = [0, 0, 1];
+      const SHOTS = [ // how far off, how high over the water, how long a lens
+        { far: 58, up: 5, lens: 1.40 }, { far: 44, up: 3, lens: 1.20 }, { far: 66, up: 15, lens: 1.45 }, { far: 30, up: 4, lens: 1.05 },
+      ];
+      let shot = 0, shotAge = 0;
+      const cam = [0, 5, -54], swing = heavy(Math.random() * 6), far = heavy(54), up = heavy(5), yaw = heavy(0), pitch = heavy(0.15), roll = heavy(0), back = heavy(0);
+      const wrap = a => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
       function watch(dt) {
-        for (let c = 0; c < 3; c++) seen[c] += (mid[c] - seen[c]) * ease(dt, 0.5);
-        const E = eye.x;
-        const a = yaw.go((1 - 0.8 * E) * 0.6 * Math.atan2(seen[0], seen[2]), 1.8, dt);
-        const p = pitch.go(mix(mix(0.07 + 0.30 * Math.max(0, Math.atan2(seen[1] - EYE, seen[2]) - 0.30), 0.17, E), 1.02, gaze.x), 0.8, dt);
-        zoom.go(mix(mix(1.62, 1.30, E), 1.10, gaze.x), 0.8, dt);
+        const E = clamp01(eye.x), g = clamp01(gaze.x), s = SHOTS[shot];
+        for (let c = 0; c < 3; c++) seen[c] += (heart.p[c] - seen[c]) * ease(dt, mix(2.6, 0.9, E)); // you follow where they roam, not every turn
+        far.go(mix(mix(s.far, 66, E), 21, g), 3, dt); up.go(mix(s.up, 5, E), 3, dt);
+        swing.go(swing.x + 0.10 * (shot % 2 ? -1 : 1), 2, dt);
+        cam[0] = seen[0] - far.x * Math.sin(swing.x); cam[2] = seen[2] - far.x * Math.cos(swing.x); cam[1] = up.x;
+        // as they come over you, you drift back to keep them in sight
+        const fx = Math.sin(yaw.x), fz = Math.cos(yaw.x), ahead = (mid[0] - cam[0]) * fx + (mid[2] - cam[2]) * fz;
+        back.go(Math.min(70, Math.max(0, 34 - ahead)) * (1 - g), 1.1, dt);
+        cam[0] -= fx * back.x; cam[2] -= fz * back.x;
+        const dx = mid[0] - cam[0], dz = mid[2] - cam[2], d = Math.hypot(dx, dz);
+        const off = wrap(Math.atan2(dx, dz) - yaw.x) * smooth(clamp01((d - 5) / 18)), slack = mix(0.20, 0.03, E); // they may stray from the middle before you turn
+        yaw.go(yaw.x + Math.sign(off) * Math.max(0, Math.abs(off) - slack) + 0.15 * off, 0.8, dt);
+        yaw.v = Math.max(-0.75, Math.min(0.75, yaw.v));
+        const lift = Math.atan2(mid[1] - cam[1], Math.max(d, 8));
+        pitch.go(mix(mix(Math.max(-0.14, 0.50 * lift - 0.05 + 0.5 * Math.max(0, lift - 0.5)), 0.17, E), 1.02, g), 1.0, dt);
+        roll.go(Math.max(-0.14, Math.min(0.14, -0.16 * yaw.v)) * (1 - E), 0.9, dt);
+        zoom.go(mix(mix(s.lens, 1.30, E), 1.10, g), 2.0, dt);
+        const a = yaw.x, p = pitch.x, cr = Math.cos(roll.x), sr = Math.sin(roll.x);
         F = [Math.sin(a) * Math.cos(p), Math.sin(p), Math.cos(a) * Math.cos(p)];
-        R = [Math.cos(a), 0, -Math.sin(a)];
-        U = cross(F, R);
+        const r0 = [Math.cos(a), 0, -Math.sin(a)], u0 = cross(F, r0);
+        R = r0.map((x, c) => x * cr + u0[c] * sr); U = u0.map((x, c) => x * cr - r0[c] * sr);
       }
-      for (let i = 0; i < 200; i++) { layPaths(); watch(0.05); }
+      yaw.x = swing.x; for (let i = 0; i < 200; i++) { layPaths(); watch(0.05); }
 
       // ---- the music ----
       const hits = M.makeHits(), tension = M.makeTension(), rings = [];
-      let still = 0, push = 0, surge = 0, pitchOf = 0.5, side = 1, swell = 0, rest = 0.3, spark = 0, ticks = 0, sectionAge = 0, ringAge = 9, gazeAge = 0, tightAge = 0, plucked = 0, alone = 0, beatAge = 0, crowd = 0;
+      let still = 0, pitchOf = 0.5, side = 1, swell = 0, rest = 0.3, spark = 0, ticks = 0, sectionAge = 0, funnels = 0, ringAge = 9, gazeAge = 0, tightAge = 0, plucked = 0, alone = 0, beatAge = 0, thump = 0, crowd = 0;
       let plume = Math.floor(Math.random() * FEATHERS.length), before = plume, blend = 1, plumeAge = 0, liftSeen = 0.3;
       const feel = [0.5, 0.45, 0.4], notes = new Float32Array(12);
       const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
@@ -323,6 +366,7 @@
         const snare = ba.snareTransient > 0;
         beatAge = beat.hit ? 0 : beatAge + dt;
         alone += (clamp01((beatAge - 1.2) / 1.5) - alone) * ease(dt, beatAge ? 0.6 : 0.15); // notes with no beat over them shine brighter
+        thump += ((beatAge < 0.9 ? 1 : 0) - thump) * ease(dt, beatAge < 0.9 ? 1.6 : 0.5); // is there a beat going on?
         crowd += (clamp01((ba.busy - 0.15) / 0.45) - crowd) * ease(dt, 0.8);
 
         // light at the front edge; from there it travels
@@ -336,7 +380,7 @@
         // the beat drives the flight, and a snare turns it
         if (beat.hit) push = Math.max(push, beat.hit);
         push *= Math.exp(-dt / 0.24); surge += (push - surge) * ease(dt, 0.035);
-        if (snare && beat.hit) { side = -side; whipX.v += side * 34 * beat.hit; whipY.v += 12 * beat.hit; }
+        if (snare && beat.hit) { side = -side; veer.v += side * 3.4 * beat.hit; }
 
         let sum = 0, at = 0, best = 0;
         for (let c = 146; c < 330; c++) best = Math.max(best, ba.white[c]);
@@ -344,7 +388,7 @@
           for (let c = 146; c < 330; c++) { const w = Math.pow(Math.max(0, ba.white[c] - 128) / (best - 128), 5); sum += w; at += w * c; }
           pitchOf += ((at / sum - 146) / 184 - pitchOf) * ease(dt, 0.12);
         }
-        want.tune = (pitchOf - 0.45) * 24 * on;
+        want.tune = (pitchOf - 0.45) * 26 * on;
 
         spark = Math.max(spark * Math.exp(-dt / 0.07), Math.max(hits.band[6], hits.band[7]) > 0.2 ? Math.max(ba.onset[6], ba.onset[7]) : 0);
         swell += (clamp01(0.5 * (ba.env[0] + ba.env[1])) * on - swell) * ease(dt, 0.25);
@@ -354,22 +398,32 @@
         wide += (smooth(clamp01((full - 0.30) / 0.42)) - wide) * ease(dt, 1.4);
         rest += (mix(0.17, 0.30, wide) * mix(1, 0.40, want.tight) - rest) * ease(dt, 0.3);
         want.low = still > 2.4 ? 1 : 0;
-        want.rate = mix(0.42, 0.72, wide) * (want.low ? 1.1 : 1);
+        want.pace = want.low ? 9 : mix(13, 23, wide);
         sectionAge += dt;
         if (tension.tight > 0.35) { tightAge += dt; plucked = Math.min(1, plucked + 0.35 * (hits.owner > 1 ? ba.onset[hits.owner] : 0)); } else tightAge = plucked = 0;
         plucked *= Math.exp(-dt / 1.5);
-        want.tight = tension.tight * (1 - 0.80 * plucked * smooth(clamp01((tightAge - 3) / 2.5))); // (a short breath in is tension; a long one with notes in it is music)
-        const round = still > 2.4 ? 0 : tension.tight > 0.35 ? want.eye : wide > (want.eye ? 0.45 : 0.62) ? 1 : 0; // (hysteresis: it makes up its mind)
-        if (round !== want.eye && sectionAge > 5 && (beat.hit > 0.4 || !round)) { want.eye = round; sectionAge = 0; }
-        // now and then, in a full passage, you drift in under the ring and look up; then the water comes back
+        want.tight = tension.tight * (1 - 0.80 * plucked * smooth(clamp01((tightAge - 3) / 2.5))) * (1 - 0.85 * thump); // (a short breath in is tension; a long one with notes in it is music)
+        // the funnel is an event: a drop, or a passage that has just opened right up. It holds for a few
+        // bars and lets go. Every other time you drift in underneath, look up, and come back to the water
         gazeAge += dt;
-        if (!want.gaze && want.eye && sectionAge > 7 && gazeAge > 20 && beat.hit > 0.4 && tension.tight < 0.3) { want.gaze = 1; gazeAge = 0; }
-        else if (want.gaze && (gazeAge > 8.5 && beat.hit > 0.4 || gazeAge > 11 || !want.eye || tension.tight > 0.5)) { want.gaze = 0; gazeAge = 0; }
-        want.split = want.eye ? 1 : 0.18 * wide;
-        if (tension.drop) { push = 1.8; glow[8] = 1.25; split.v += 2; want.eye = 1; sectionAge = 0; ring(mid[0], mid[2], 1.6); }
+        const open = () => { want.eye = 1; want.gaze = 0; sectionAge = gazeAge = 0; funnels++; };
+        if (!want.eye) { if (wide > 0.8 && sectionAge > 45 && beat.hit > 0.5 && tension.tight < 0.2) open(); }
+        else {
+          if (!want.gaze && funnels % 2 === 0 && gazeAge > 4.5 && gazeAge < 6 && beat.hit > 0.3) want.gaze = 1;
+          if (want.gaze && sectionAge > 12) want.gaze = 0;
+          if (sectionAge > (funnels % 2 ? 9 : 14.5) && (beat.hit > 0.4 || sectionAge > 17) || wide < 0.3 && sectionAge > 5 || still > 2.4) { want.eye = want.gaze = 0; sectionAge = 0; push = 1.4; }
+        }
+        // where you watch from: a new place every few bars, sooner and closer when the song is full
+        shotAge += dt;
+        if (shotAge > mix(15, 8, wide) && (beat.hit > 0.4 || shotAge > 18) && !want.eye) {
+          const near = wide > 0.45 ? [1, 3, 0, 1, 2, 3] : [0, 2];
+          const other = near.filter(i => i !== shot); shot = other[Math.floor(Math.random() * other.length)]; shotAge = 0;
+        }
+        want.split = want.eye ? 1 : mix(0.12, 1, wide);
+        if (tension.drop) { push = 1.8; glow[8] = 1.25; split.v += 2; open(); ring(mid[0], mid[2], 1.6); }
 
         ringAge += dt;
-        if (ba.lowTransient > 0.5 && ringAge > 0.7) { ringAge = 0; ring(mid[0] + 14 * (Math.random() - 0.5), Math.max(24, mid[2] - 12), 0.45 + 0.5 * ba.lowTransient); }
+        if (ba.lowTransient > 0.5 && ringAge > 0.7) { ringAge = 0; ring(mid[0] + 14 * (Math.random() - 0.5), mid[2] + 14 * (Math.random() - 0.5), 0.45 + 0.5 * ba.lowTransient); }
 
         // the plumage: slow, by mood
         for (let k = 0; k < 12; k++) notes[k] += (ba.chroma[k] - notes[k]) * ease(dt, 9) * clamp01(ba.tone * 2);
@@ -396,13 +450,12 @@
         update(dt, audio) {
           now += dt;
           hear(dt, audio.bands);
-          gaze.go(want.gaze, 2.6, dt); glide.go(want.gaze, 3.2, dt);
+          gaze.go(want.gaze, 2.6, dt); pace.go(want.pace, 1.5, dt);
           eye.go(want.eye, 2.2, dt); split.go(want.split, want.split > split.x ? 0.9 : 1.6, dt); tight.go(want.tight, 0.9, dt); gather.go(want.tight > 0.35 ? want.tight : 0, want.tight > 0.35 ? 1.1 : 0.38, dt); low.go(want.low, want.low ? 4 : 2, dt);
-          const rate = want.rate * (1 + 2.0 * surge + 1.2 * clamp01(gather.x));
           turn += dt * mix(0.6, 1.0, wide) * (1 + 0.8 * surge);
-          for (owed += dt * rate; owed >= STEP; owed -= STEP) fly(STEP);
-          longer = mix(8, 11, eye.x); length += (longer - length) * ease(dt, 0.8);
-          size.go(mix(mix(6.8, 6.4, eye.x), 5.2, tight.x) * mix(1, 0.75, low.x), 0.8, dt);
+          for (owed += dt; owed >= STEP; owed -= STEP) fly(STEP);
+          length += (mix(Math.min(5, BODY / pace.x), 7.5, clamp01(eye.x)) - length) * ease(dt, 1.2);
+          size.go(mix(mix(mix(6.8, 5.6, clamp01(split.x)), 6.4, clamp01(eye.x)), 5.2, tight.x) * mix(1, 0.75, low.x), 0.8, dt);
           layPaths(); watch(dt);
           for (ticks += dt; ticks >= TICK; ticks -= TICK) {
             for (let r = 0; r < ROWS; r++) {
@@ -425,21 +478,22 @@
           const flock = (target, flip, count, gain) => {
             target.clear(0, 0, 0, 0);
             gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo); gl.viewport(0, 0, target.w, target.h);
-            view(pBird).tex('uPath', pathTex, 0).tex('uHeard', heardTex, 1).v3('uEye', 0, EYE, 46 * glide.x).f('uPx', target.h).f('uRadius', size.x).f('uTurn', turn)
-              .f('uLoose', mix(1, 0.55, tight.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', eye.x).f('uBeat', 0.85).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
+            view(pBird).tex('uPath', pathTex, 0).tex('uHeard', heardTex, 1).v3('uEye', ...cam).f('uPx', target.h).f('uRadius', size.x).f('uTurn', turn)
+              .f('uLoose', mix(1, 0.55, tight.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', eye.x).f('uBeat', 1.15).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
             gl.uniform3fv(gl.getUniformLocation(pBird.handle, 'uInk'), ink.subarray(0, 18));
             pBird.bind();
             gl.bindVertexArray(vao);
             gl.drawArrays(gl.POINTS, 0, count);
           };
-          flock(main, 1, BIRDS, 1);
+          const near = Math.hypot(mid[0] - cam[0], mid[1] - cam[1], mid[2] - cam[2]);
+          flock(main, 1, BIRDS, mix(mix(0.62, 1, smooth(clamp01((near - 18) / 34))), 1, clamp01(eye.x)));
           flock(mirror, -1, BIRDS / 2, 2);
           gl.disable(gl.BLEND);
           bloom.render(main.tex, glc.width, glc.height, 0.45); halo.render(main.tex, glc.width, glc.height, 0.15);
           const ringData = new Float32Array(RINGS * 4);
           rings.forEach((w, i) => ringData.set([w.x, w.z, w.r, w.power], i * 4));
           view(pShow).tex('uSrc', main.tex, 0).tex('uMirror', mirror.tex, 1).tex('uBloom', bloom.tex, 2).tex('uHalo', halo.tex, 3)
-            .v3('uAir', ink[18], ink[19], ink[20]).f4v('uRings', ringData).v2('uRes', glc.width, glc.height).f('uAhead', 46 * glide.x).f('uGlow', clamp01(0.4 * wide + 0.5 * hits.beat));
+            .v3('uAir', ink[18], ink[19], ink[20]).f4v('uRings', ringData).v2('uRes', glc.width, glc.height).v3('uEye', ...cam).f('uGlow', clamp01(0.4 * wide + 0.5 * hits.beat));
           glc.draw(pShow, out);
         },
         dispose() {
