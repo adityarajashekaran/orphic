@@ -10,8 +10,10 @@
  *   kick     a blaze from the front edge to the tail, and everyone surges along the path
  *   snare    the leader whips aside: the bend, and a pale flash from the tail, run through
  *   voice    the leader climbs and dips with the tune, and the ribbon keeps its shape
- *            and the birds flying as high as the tune turn to the light: it climbs and falls through the flock
- *   notes    a bright head and a tail, low notes on the low birds and high notes on the high ones
+ *   notes    a bright thread down the body, each register in its own lane across it
+ *   alone    with no beat: one flock, one colour, and each note one smooth wave from front to tail. (Tried and
+ *            dropped: lighting the flock by pitch, and a thread that crossed it with the tune. Both followed
+ *            the music more closely, and both made the inside ripple, which was all you could look at.)
  *   hats     sparks on single birds along the edges
  *   bass     slow swells of light, and rings on the water
  *   fullness one body roaming the water, or four groups that split, cross and rejoin
@@ -21,9 +23,6 @@
  * Colour: starlings are iridescent, so the colour is in the angle and sweeps down the body as they turn.
  * How far it sweeps is the music's: nearly silver when quiet, the whole plumage at full height. Darkness
  * is the base, the haze is always another hue than the birds, and a new plumage runs from front to tail.
- *
- * High is up, whatever shape they are in: people hear pitch as height. It is only ever light, on birds that
- * are already there, soft at the edges. While something sings the others dim, and all of it makes way for a beat.
  *
  * Nothing is tied down: the flock roams, and each group steers for itself. Formations are the
  * music's choice, never a timer's: opening up or a drop spins a funnel, a settled groove turns a
@@ -41,9 +40,8 @@
   const M = window.ORPHIC;
   const BIRDS = 260000, STREAMS = 4;
   const PATH = 256;         // samples along a leader's recent path
-  const HEARD = 256, ROWS = 12, TICK = 0.01; // the last 2.5 s: eight bands, kick, snare, how high the tune is, how much it sings
+  const HEARD = 256, ROWS = 10, TICK = 0.01; // the last 2.5 s of light: eight bands, kick, snare
   const RINGS = 5;
-  const LEVELS = 7;         // heights in the flock, evenly full of birds
   const SHEEN = 64;         // steps of colour in a plumage
   const BODY = 60;          // m from the first bird of a group to the last
 
@@ -71,8 +69,7 @@
   uniform sampler2D uPath;          // one row per leader: where it was, newest first; w = its bank
   uniform sampler2D uHeard;         // one row per sound: how bright it was, newest first
   uniform vec3 uRight, uUp, uFwd, uEye;
-  uniform float uBeat, uNote, uLane, uTell, uLevel[${LEVELS}];
-  uniform vec3 uMid;
+  uniform float uBeat, uNote, uLane, uBare;
   uniform sampler2D uCoat;          // the sheen of the feathers, low notes to high: the plumage it had, the one it has
   uniform vec3 uInk[6];             // low, middle and high notes; the beat; its answer; the body at rest
   uniform float uOpen, uMoult;      // how much of its colour the music has let out; how far a new plumage has spread
@@ -127,37 +124,28 @@
     vec3 back = normalize(over + 0.55 * big + 0.30 * small + 0.25 * (e - 0.5));
     float tilt = abs(dot(back, normalize(uEye - p)));
     float moult = smoothstep(0.0, 0.25, uMoult * 1.3 - s - 0.05 * e.z); // a new plumage runs from the front to the tail
-    vec3 sheen = coat(0.12 + 0.10 * float(k) * uOpen + mix(0.16, 0.78, uOpen) * tilt, moult);
-    sheen = mix(vec3(dot(sheen, vec3(0.30, 0.50, 0.20))) * vec3(0.92, 0.97, 1.10), sheen, mix(0.30, 1.0, uOpen));
+    // with no beat it is one flock in one colour, lit smoothly: colour that follows every fold only gets in the way of a lone guitar
+    float sweep = uOpen * (1.0 - uBare);
+    vec3 sheen = mix(coat(0.12 + 0.10 * float(k) * sweep + mix(0.16, 0.78, sweep) * tilt, moult), coat(mix(0.10, 0.34, smoothstep(0.35, 0.95, face)), moult), uBare);
+    sheen = mix(vec3(dot(sheen, vec3(0.30, 0.50, 0.20))) * vec3(0.92, 0.97, 1.10), sheen, mix(mix(0.30, 0.85, uBare), 1.0, uOpen));
     float shy = 0.7 + 0.6 * g.z, lead = 0.05 * q.x;  // (no front is ruler straight)
     float front = clamp(s + lead + 0.06 * (e.x - 0.5), 0.0, 1.0), rear = clamp(1.0 - s + lead + 0.06 * (e.x - 0.5), 0.0, 1.0);
     float kick = heard(8, 0.40 * front * front) * (1.15 - 0.55 * front), snare = heard(9, 0.36 * rear * rear) * (1.15 - 0.55 * rear);
-    // Notes light birds by how high they fly: low notes underneath, high ones on top, however the body
-    // twists. (High is up: hearing and sight agree on that more than on anything else)
-    float up = dot(p - uMid, uUp), l = 0.0;             // 0 the lowest birds in the flock, 1 the highest
-    for (int i = 0; i < ${LEVELS - 1}; i++) l += clamp((up - uLevel[i]) / max(uLevel[i + 1] - uLevel[i], 0.05), 0.0, 1.0);
-    l = l / ${LEVELS - 1}.0 + 0.04 * small.y + 0.08 * (h.y - 0.5); // (birds, not stripes)
-    float ago = s * 0.6 + 0.05 * e.y;
+    // a lane each across the body, low to high. In a thin passage the lanes widen, so a lone note has birds to light
     vec3 tones = vec3(0.0);
-    for (int i = 0; i < 7; i++) {                       // struck: a bright head, and a tail in its colour
+    float l = (q.x * 0.5 + 0.5) * 7.0, ago = s * 1.3 + 0.03 * e.y;
+    for (int i = 0; i < 7; i++) {
       float n = heard(i + 1, ago); if (n < 0.01) continue;
-      float at = 0.08 + 0.84 * float(i) / 6.0, x = (l - at) / uLane;
-      float first = clamp((n - heard(i + 1, ago + 0.06)) * 1.6, 0.0, 1.0);
-      vec3 hue = coat(0.05 + 0.90 * at + 0.18 * (tilt - 0.5) * uOpen, moult);
-      tones += mix(hue, hue / max(hue.r, max(hue.g, hue.b)) * 0.55 + 0.55, 0.55 * first) * n * (0.8 + 0.9 * first) * exp(-x * x);
+      float x = (l - float(i) - 0.5) / uLane;
+      tones += coat(mix(0.04, 0.12, uBare) + mix(0.92, 0.76, uBare) * float(i) / 6.0 + 0.22 * (tilt - 0.5) * sweep, moult) * n * exp(-x * x);
     }
-    // sung: the birds at the height of the tune turn to the light, so its shape runs down the flock
-    float sung = heard(11, ago), high = heard(10, ago), y = (l - mix(0.10, 0.90, high)) / (0.15 + 0.06 * sung);
-    vec3 song = coat(0.12 + 0.80 * high + 0.16 * (tilt - 0.5) * uOpen, moult);
-    tones += (song + 0.18 * sung) * sung * exp(-y * y) * 1.25;
     float edge = smoothstep(0.75, 1.0, abs(q.x)), tick = fract(sin(float(id % 9973u) * 12.9898 + floor(uTime * 20.0) * 78.233) * 43758.5453);
 
     vec3 light = sheen * uRest * mix(0.8, 1.1, uOpen)
                * (0.35 + 0.95 * face * face) * (0.75 + 0.45 * uSwell * sin(s * 9.0 - uTurn * 1.8));
     tones /= 1.0 + 0.7 * max(tones.r, max(tones.g, tones.b));
-    tones = mix(vec3(dot(tones, vec3(0.30, 0.50, 0.20))) * vec3(0.95, 1.0, 1.12), tones, mix(0.40, 1.0, smoothstep(0.1, 0.6, uOpen))); // (quiet music is nearly silver)
-    light *= 1.0 - uTell;                                // while something is being said, the rest listen
-    light += tones * (0.45 + 0.55 * face) * uNote * (1.0 - 1.6 * uHush); // (and it makes way for a beat)
+    tones = mix(vec3(dot(tones, vec3(0.30, 0.50, 0.20))) * vec3(0.95, 1.0, 1.12), tones, mix(mix(0.40, 0.95, uBare), 1.0, smoothstep(0.1, 0.6, uOpen))); // (quiet music is nearly silver)
+    light += tones * (0.35 + 0.65 * face) * uNote;
     // for an instant everyone dims, and the beat runs through them: a kick from the front, a snare from the tail
     light *= 1.0 - uHush;
     light += uInk[3] * kick * (0.35 + 0.65 * face) * uBeat;
@@ -602,7 +590,7 @@
       // ---- the music ----
       const hits = M.makeHits(), tension = M.makeTension(), rings = [];
       const tired = [0, 0, 0, 0];
-      let still = 0, pitchOf = 0.5, side = 1, rest = 0.3, spark = 0, second = false, present = 0, linked = false, opened = 0, opening = 0, playing = 0, ticks = 0, sectionAge = 0, lastForm = -1, event = 0, liftFast = 0.3, liftSlow = 0.3, drummed = 0, groove = 0, suits = 1, ringAge = 9, tightAge = 0, plucked = 0, alone = 0, beatAge = 0, crowd = 0, contour = 230, usual = 230, span = 20, voice = 0, tell = 0;
+      let still = 0, pitchOf = 0.5, side = 1, rest = 0.3, spark = 0, second = false, present = 0, linked = false, opened = 0, opening = 0, playing = 0, ticks = 0, sectionAge = 0, lastForm = -1, event = 0, liftFast = 0.3, liftSlow = 0.3, drummed = 0, groove = 0, suits = 1, ringAge = 9, tightAge = 0, plucked = 0, alone = 0, beatAge = 0, crowd = 0;
       let open = 0;
       let plume = Math.floor(Math.random() * FEATHERS.length), before = plume, blend = 1, plumeAge = 0, liftSeen = 0.3;
       const feel = [0.5, 0.45, 0.4], notes = new Float32Array(12);
@@ -634,11 +622,9 @@
         crowd += (clamp01((ba.busy - 0.15) / 0.45) - crowd) * ease(dt, 0.8);
 
         // light at the front edge; from there it travels
-        let top = 0; for (let b = 1; b < 8; b++) top = Math.max(top, hits.band[b]);
         for (let b = 0; b < 8; b++) {
-          // whatever leads is the one you follow: the rest of a chord is there, but behind it
-          const lead = top ? Math.pow(hits.band[b] / top, 1.6) : 0;
-          glow[b] = Math.max(glow[b], hits.band[b] * mix(0.25, 1, lead) * mix(1, 0.8, ba.busy));
+          glow[b] = Math.max(glow[b], hits.band[b] * mix(1, 0.75, ba.busy));
+          glow[b] = Math.max(glow[b], 0.55 * ba.tonal[b] * Math.max(0, ba.env[b] - 0.5) * (1 - ba.busy)); // a held note stays lit
         }
         if (beat.hit) glow[snare ? 9 : 8] = Math.max(glow[snare ? 9 : 8], 0.35 + 0.75 * beat.hit);
         else if (beat.nudge) glow[8] = Math.max(glow[8], 0.55 * beat.nudge);
@@ -657,16 +643,6 @@
           pitchOf += ((at / sum - 146) / 184 - pitchOf) * ease(dt, 0.12);
         }
         want.tune = (pitchOf - 0.45) * 26 * on;
-        // the tune, as high as it is among its own last notes, so that a small tune still climbs and falls
-        if (best > 150) {
-          contour += (at / sum - contour) * ease(dt, 0.045);
-          usual += (contour - usual) * ease(dt, 5); span += (Math.max(14, 2.2 * Math.abs(contour - usual)) - span) * ease(dt, Math.abs(contour - usual) * 2.2 > span ? 0.6 : 8);
-        }
-        const mids = (ba.env[3] + ba.env[4] + ba.env[5]) / 3, pure = smooth(clamp01((Math.max(ba.tonal[3], ba.tonal[4], ba.tonal[5]) - 0.25) / 0.40));
-        const sings = clamp01((mids - 0.32) / 0.34) * pure * clamp01(ba.level * 2.2) * on;
-        voice += (sings - voice) * ease(dt, sings > voice ? 0.04 : 0.13);
-        glow[10] = clamp01(0.5 + (contour - usual) / (1.5 * span)); glow[11] = voice;
-        const said = Math.max(voice, 0.8 * top); tell += (said - tell) * ease(dt, said > tell ? 0.08 : 0.5);
 
         spark = Math.max(spark * Math.exp(-dt / 0.07), Math.max(hits.band[6], hits.band[7]) > 0.2 ? Math.max(ba.onset[6], ba.onset[7]) : 0);
         swell += (clamp01(0.5 * (ba.env[0] + ba.env[1])) * on - swell) * ease(dt, 0.25);
@@ -772,22 +748,7 @@
         }
       }
 
-      // How high the birds you can see are, lowest to highest, so that low notes have low birds to light
-      // and high notes high ones, whatever shape they're in
-      const levels = new Float32Array(LEVELS); let measured = -9;
-      function measure() {
-        const dt = now - measured; if (dt <= 0) return; measured = now;
-        const all = [], seen = [], aspect = glc.width / glc.height, big = 0.6 * size.x;
-        for (let k = 0; k < STREAMS; k++) for (let i = 0; i < PATH; i += 8) {
-          const o = (k * PATH + i) * 4, d = [0, 1, 2].map(c => pathData[o + c] - mid[c]), v = d.map((x, c) => x + mid[c] - cam[c]);
-          const dot = a => v[0] * a[0] + v[1] * a[1] + v[2] * a[2], z = dot(F), h = d[0] * U[0] + d[1] * U[1] + d[2] * U[2];
-          for (const e of [h - big, h, h + big]) { all.push(e); if (z > 3 && Math.abs(dot(R) * zoom.x / aspect) < z && Math.abs(dot(U) * zoom.x) < z) seen.push(e); }
-        }
-        const use = (seen.length > 40 ? seen : all).sort((a, b) => a - b), n = use.length - 1, lo = use[Math.floor(n * 0.03)], hi = use[Math.floor(n * 0.97)];
-        for (let i = 0; i < LEVELS; i++) { const x = i / (LEVELS - 1), at = mix(mix(lo, hi, x), use[Math.floor(n * mix(0.03, 0.97, x))], 0.6); levels[i] += (at - levels[i]) * (dt > 1 ? 1 : ease(dt, 0.4)); }
-      }
-
-      const FADE = [0.20, 0.17, 0.15, 0.14, 0.12, 0.11, 0.08, 0.07, 0.15, 0.12, 1e6, 1e6]; // s, how long each kind of light lasts
+      const FADE = [0.20, 0.17, 0.15, 0.14, 0.12, 0.11, 0.08, 0.07, 0.15, 0.12]; // s, how long each kind of light lasts
       return {
         resize(w, h) {
           const sw = Math.round(w / 2), sh = Math.round(h / 2);
@@ -819,7 +780,6 @@
         },
         render(out) {
           if (!main) this.resize(glc.width, glc.height);
-          measure();
           const aspect = glc.width / glc.height, b = smooth(blend), A = FEATHERS[before].flat, B = FEATHERS[plume].flat;
           const ink = A.map((v, i) => mix(v, B[i], b));
           gl.bindTexture(gl.TEXTURE_2D, pathTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, PATH, STREAMS, gl.RGBA, gl.FLOAT, pathData);
@@ -831,8 +791,8 @@
           const flock = (target, flip, count, gain) => {
             target.clear(0, 0, 0, 0);
             gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo); gl.viewport(0, 0, target.w, target.h);
-            view(pBird).fv('uLevel', levels).v3('uMid', ...mid).tex('uPath', pathTex, 0).tex('uHeard', heardTex, 1).tex('uCoat', coatTex, 2).f('uOpen', open).f('uMoult', blend).v3('uEye', ...cam).f('uPx', target.h).f('uRadius', size.x).f('uTurn', turn)
-              .f('uLoose', mix(1, 0.55, Math.max(tight.x, crisp.x))).f('uCrisp', clamp01(crisp.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.3).f('uHush', 0.55 * Math.min(1, hush)).f('uNote', mix(1.15, 1.25, alone)).f('uTell', 0.66 * tell).f('uLane', mix(0.11, 0.17, alone * (1 - crowd)));
+            view(pBird).tex('uPath', pathTex, 0).tex('uHeard', heardTex, 1).tex('uCoat', coatTex, 2).f('uOpen', open).f('uMoult', blend).v3('uEye', ...cam).f('uPx', target.h).f('uRadius', size.x).f('uTurn', turn)
+              .f('uLoose', mix(1, 0.55, Math.max(tight.x, crisp.x))).f('uCrisp', clamp01(crisp.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.3).f('uHush', 0.55 * Math.min(1, hush)).f('uBare', smooth(alone)).f('uNote', mix(1.0, 1.35, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
             gl.uniform3fv(gl.getUniformLocation(pBird.handle, 'uInk'), ink.subarray(0, 18));
             pBird.bind();
             gl.bindVertexArray(vao);
