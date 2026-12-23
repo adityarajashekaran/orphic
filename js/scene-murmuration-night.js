@@ -277,28 +277,29 @@
       const ahead = (a, right, y) => [heart.p[0] + a * Math.sin(facing) + right * Math.cos(facing), y, heart.p[2] + a * Math.cos(facing) - right * Math.sin(facing)];
       // Nobody is placed in them: each group flies to its part with its own momentum, in its own time,
       // so a shape gathers, wobbles, loses a group for a moment, and falls apart the way it came
-      const breathe = () => 1 + 0.16 * (lilt.x - 0.4); // (never straight from a beat: close up, a shape that jumps looks like a camera that jumps)
+      const cast = { way: 1, size: 1, lean: 0.36 }; // no two are the same: which way it turns, how big it is, how it leans
+      const breathe = () => cast.size * (1 + 0.16 * (lilt.x - 0.4)); // (never straight from a beat: close up, a shape that jumps looks like a camera that jumps)
       const FORMS = [
         { name: 'funnel', pace: 0, length: 11, girth: 1, place(k, b, dt) { // stands on the water, faster at the foot
           // four rings with night between them: the gaps are what tell you how tall it is
           const l = clamp01((k + 0.10 * Math.sin(0.55 * b.spin + k)) / (STREAMS - 1)), R = (7 + 33 * Math.pow(l, 0.9) + 1.5 * Math.sin(0.5 * clock + k * 2)) * breathe();
-          b.spin += (0.45 + 2.6 / (R + 5)) * dt; // (slowly: that's what makes it huge)
+          b.spin += cast.way * (0.45 + 2.6 / (R + 5)) * dt; // (slowly: that's what makes it huge)
           return ahead(R * Math.sin(b.spin), R * 1.15 * Math.cos(b.spin), 7 + 38 * l + 2.4 * Math.sin(b.spin + 0.3 * clock + k));
         } },
-        { name: 'wheel', pace: 0, length: 5.0, girth: 0.15, place(k, b, dt) { // one great ring, upright, that you can fly through
-          if (!k) wheel += 0.58 * dt;
+        { name: 'wheel', pace: 0, length: 3.5, girth: 0.15, place(k, b, dt) { // one great ring, upright, that you can fly through
+          if (!k) wheel += cast.way * 0.58 * dt;
           const a = wheel + k * Math.PI / 2, R = 29 * breathe() + 1.5 * Math.sin(3 * a);
           return ahead(5 * Math.sin(2 * a + 0.4 * clock), R * Math.cos(a), 35 + 0.25 * tune.x + R * Math.sin(a));
         } },
         { name: 'braid', pace: 0, length: 4.4, girth: 0.3, place(k, b, dt) { // four strands wound round each other, flying straight on with the camera alongside
-          if (!k) wheel += (1.7 + 0.9 * strum) * dt; // (the more notes, the tighter it winds)
+          if (!k) wheel += cast.way * (1.7 + 0.9 * strum) * dt; // (the more notes, the tighter it winds)
           const a = wheel + k * Math.PI / 2, R = 13 * breathe() + 3 * Math.sin(0.7 * clock);
           return ahead(4 * Math.sin(clock + k), R * Math.cos(a), 26 + 0.4 * tune.x + 0.9 * R * Math.sin(a));
         } },
         { name: 'planet', pace: 0, length: 8.2, girth: 0.75, place(k, b, dt) { // three groups go round as a globe and the fourth is its ring, and it comes up out of the water like a moon
-          b.spin += (k === 3 ? 0.78 : 0.88) * dt;
+          b.spin += cast.way * (k === 3 ? 0.78 : 0.88) * dt;
           const up = 38 + 0.4 * tune.x, G = 19 * breathe(), lat = 0.85 * (k - 1), wide = k === 3, R = wide ? 41 * breathe() : G * Math.cos(lat);
-          const x = R * Math.sin(b.spin), z = R * Math.cos(b.spin), y = wide ? 0 : G * Math.sin(lat), t = 0.36 + 0.06 * Math.sin(0.3 * clock); // (it leans, and nods a little)
+          const x = R * Math.sin(b.spin), z = R * Math.cos(b.spin), y = wide ? 0 : G * Math.sin(lat), t = cast.lean + 0.06 * Math.sin(0.3 * clock); // (it leans, and nods a little)
           return ahead(z, x * Math.cos(t) - y * Math.sin(t), up + x * Math.sin(t) + y * Math.cos(t));
         } },
       ];
@@ -330,7 +331,7 @@
           // when it's ready, and now and then one strays
           const called = want.eye ? (b.wait -= dt) < 0 : (b.wait += dt) < 0;
           const stray = clamp01((drift(clock * 0.37, k * 11 + luck) - 0.62) / 0.2);
-          b.join.go(called ? 1 - (form.name === 'funnel' ? 0.12 : 0.6) * stray : 0, called ? (form.name === 'funnel' ? 0.9 : 1.3) : 0.9, dt);
+          b.join.go(called ? 1 - ({ funnel: 0.12, wheel: 0.08 }[form.name] ?? 0.6) * stray : 0, called ? (form.name === 'funnel' ? 0.9 : 1.3) : 0.9, dt);
           const J = clamp01(b.join.x), part = J > 0.002 ? form.place(k, b, go * dt) : null, was = b.goal;
           b.goal = [0, 1, 2].map(c => { const f = heart.p[c] + to[c]; return part ? mix(f, part[c], J) : f; });
           let a = [0, 0, 0], big = 0;
@@ -396,10 +397,13 @@
         funnel: { to: [1.0, 52, 2.2],  lens: 1.12, for: 5,   go: 0, tilt: 0.36, creep: 0.6, orbit: 0.022 },   // its foot on the horizon, its mouth out of the top of the frame
         tower:  { to: [0.6, 70, 2.0],  lens: 1.30, for: 5,   go: 0, tilt: 0.27, creep: 0.8, orbit: 0.018 },   // from further off across the water, all of it and its reflection
         mouth:  { to: [0.12, 33, 1.8], lens: 0.88, for: 8,   go: 0, tilt: 0.66, creep: 0.4, orbit: 0.030 },   // in under the rim, looking up
+        walk:   { to: [1.5, 46, 2.0],  lens: 1.00, for: 9,   go: 0, tilt: 0.46, creep: 0.2, orbit: 0.05 },    // round the foot of it
+        reveal: { to: [0.5, 86, 3.0],  lens: 1.22, for: 10,  go: 0, tilt: 0.24, creep: -0.6, orbit: 0.02 },   // slowly back and back, and it's bigger than you thought
         // the ring is a gate: low over the water towards it, through it, and then they let go behind you and pour over your head
         wheel:   { to: [0.6, 58, 2.6], lens: 1.12, for: 4,   go: 0, tilt: 0.42, creep: 0.8, face: 0.12 }, // square on, standing on its reflection
         rake:    { to: [0.8, 46, 2.2], lens: 1.00, for: 4.5, go: 0, tilt: 0.60, creep: 0.4, face: 0.62 }, // from beside its foot, towering
-        through: { to: [0, -16, 13],   lens: 0.95, for: 7.5, go: 0, tilt: 0.24, past: 45, axis: 1 },
+        // one shot in three parts: slow and low, then a climb to its exact centre, faster and faster, so it opens evenly all round you
+        through: { to: [0, -20, 34],   lens: 0.80, for: 7.5, go: 0, tilt: 0.3, past: 45, axis: 1, aim: 35 },
         // the braid: alongside or out in front, and then inside it, with the four of them winding round you
         braid:   { to: [0.9, 40, 3],   lens: 1.15, for: 6,   go: 17, tilt: 0.36, creep: 0.4, face: 1.35 },
         into:    { to: [0.9, 38, 3],   lens: 1.10, for: 6,   go: 17, tilt: 0.34, creep: 0.4, face: 2.65 },
@@ -409,10 +413,13 @@
         moon:    { to: [0.4, 48, 1.8], lens: 0.98, for: 8,   go: 0, tilt: 0.56, creep: 0.5, orbit: 0.04, face: 0.2 }, // right under it as it climbs
         over:    { to: [0.35, 52, 5],  lens: 1.05, for: 9,   go: 16 },                                    // out the far side, with all of them coming over your head
       };
-      const SETUPS = { funnel: ['funnel', 'tower'], wheel: ['wheel', 'rake'], braid: ['braid', 'into'], planet: ['planet'] };
-      const SECOND = { funnel: ['mouth'], wheel: ['through', 'through', 'rake'], braid: ['inside'], planet: ['moon'] };
-      let turns = 0;
-      const used = {};
+      // what happens is never a routine: each of these is drawn by chance, and never the same one twice running
+      const SETUPS = { funnel: ['funnel', 'tower', 'walk'], wheel: ['wheel', 'rake'], braid: ['braid', 'into'], planet: ['planet', 'reveal'] };
+      const SECOND = { funnel: ['mouth', 'walk', 'reveal', 'tower'], wheel: ['through', 'through', 'rake', 'reveal'], braid: ['inside', 'into', 'braid'], planet: ['moon', 'walk', 'reveal'] };
+      const ENDS = { funnel: ['awe', 'wake', 'far', 'stand'], wheel: ['wake', 'stand', 'toward'], braid: ['wake', 'toward', 'stand', 'drift'], planet: ['awe', 'far', 'wake'] };
+      const drawn = {};
+      const draw = (key, list) => { const left = list.filter(x => x !== drawn[key]); return (drawn[key] = (left.length ? left : list)[Math.floor(Math.random() * (left.length || list.length))]); };
+      let lookAgain = 3; // when the second view comes, if it does
       const wrap = a => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
       let shot = 'far', shotAge = 0, way = 1, settle = 9, dur = 9, yaw = 0, from = [1.9, 84, 6, 1.4], to = [1.6, 66, 4, 1.4], at = from;
       const cam = [0, 5, 0], ang = glide(from[0]), far = glide(from[1]), up = glide(from[2]), speed = glide(9), drive = glide(0.4), hold = [glide(0), glide(0)];
@@ -429,7 +436,7 @@
           } else { turn = side * s.to[0]; if (!second) facing = mark.h + at[0] + turn - Math.sign(turn) * (s.face || 0); }
           way = Math.sign(turn);
         }
-        from = at; to = [at[0] + turn, s.to[1], s.to[2], s.lens];
+        from = at; to = [at[0] + turn, s.to[1] * (s.past ? 1 : 0.92 + 0.18 * Math.random()), s.to[2], s.lens];
         shot = name; shotAge = 0;
         dur = s.tilt === undefined ? s.for : Math.max(s.for, (second ? 6 : 5.4) * Math.abs(turn));
       } }
@@ -440,20 +447,30 @@
         if (carry.on === 2) carry.g.forEach((g, c) => { g.x = turn(was[c] + carry.v[c] * dt - raw[c], c); });
         else {
           if (carry.on === 1) carry.g.forEach((g, c) => { g.v = carry.v[c] - turn(raw[c] - carry.raw[c], c) / dt; });
-          carry.g.forEach(g => g.go(0, 2.6, dt));
+          carry.g.forEach(g => g.go(0, 4.2, dt));
         }
         const out = raw.map((x, c) => x + carry.g[c].x);
         if (!carry.on) carry.v = out.map((x, c) => turn(x - was[c], c) / dt);
         carry.on = Math.max(0, carry.on - 1); carry.raw = raw; carry.out = out;
         return out;
       }
+      // the stage sets off the way the camera is about to look, so it always flies on into the shot and is never dragged backwards
+      function setOff(h) {
+        mark.h = h; ang.x = 0; // (straight behind it)
+        for (const g of [ang, far, up]) { g.a.x = g.b.x = g.x; g.a.v = g.b.v = 0; } // the next move starts from where it really is: keepMoving carries its speed over
+        at = [0, far.x, up.x, at[3]];
+        const on = Math.max(0, carry.v[0] * Math.sin(h) + carry.v[2] * Math.cos(h)); // at the speed it already has that way
+        for (const g of [speed, speed.a, speed.b]) g.x = on;
+        speed.a.v = speed.b.v = 0;
+      }
       // through the gate: the stage moves on ahead of the camera, which itself doesn't jump, and the flock comes after it
       function passed() {
-        const d = 46, x = d * Math.sin(mark.a), z = d * Math.cos(mark.a);
+        const d = 34, x = d * Math.sin(mark.a), z = d * Math.cos(mark.a);
         mark.p[0] -= x; mark.p[2] -= z;
         for (const [g, by] of [[far, d], [face[0], x], [face[2], z]]) { g.a.x += by; g.b.x += by; g.x += by; }
         at = [at[0], at[1] + d, at[2], at[3]];
-        heart.h = mark.a + Math.PI; rush = 1; carry.on = 2; // they turn after you, and overtake
+        setOff(mark.a + Math.PI);
+        heart.h = mark.h; rush = 1.8; carry.on = 2; // they turn after you, and overtake
       }
       // in awe: they go right over, and it tips its head back, turns to watch them pass, and comes down facing the other way.
       // The stage swaps to the far side of the camera, and only the look has to travel
@@ -464,19 +481,21 @@
         for (const [g, to] of [[far, d], [face[0], 0], [face[2], 0]]) { g.a.x = g.b.x = g.x = to; g.a.v = g.b.v = 0; }
         for (const g of [ang, ang.a, ang.b]) g.x += Math.PI;
         at = [at[0] + Math.PI, d, at[2], at[3]];
+        setOff(mark.a);
         awe.u = awe.ago = 0; awe.fresh = true; heart.h = mark.a; rush = 0.4; carry.on = 2;
       }
-      const stage = name => { if (second) return SECOND[name][turns++ % SECOND[name].length]; const all = SETUPS[name], c = all.length > 1 ? all.filter(x => x !== used[name]) : all; return (used[name] = c[Math.floor(Math.random() * c.length)]); };
+      const stage = name => second ? draw(name + ' again', SECOND[name].filter(x => x !== shot)) : draw(name, SETUPS[name]);
       function watch(dt) {
         const s = SHOTS[shot], u = smooth(clamp01(shotAge / dur)), E = clamp01(eye.x);
         const live = mix(0.65, 1.2, clamp01(drive.go(0.55 * wide + 0.45 * thump, 1.2, dt))); // how lively it moves
         shotAge += (s.tilt === undefined ? live : 1) * dt;
         // the stage travels in a long, slow curve. For a formation it comes to rest around it
         mark.h += 0.10 * drift(clock * 0.11, luck + 4) * (1 - 0.8 * E) * dt;
-        const v = speed.go(s.go * live, s.tilt === undefined ? mix(2.2, 1.5, smooth(clamp01((settle - 2) / 4))) : 2.2, dt); // (it brakes and pulls away gently round a formation)
+        const v = speed.go(s.go * live * (awe.u < 1 ? smooth(clamp01((awe.u - 0.2) / 0.4)) : 1), s.tilt === undefined ? mix(2.2, 1.5, smooth(clamp01((settle - 2) / 4))) : 2.2, dt); // (it brakes and pulls away gently round a formation)
         mark.v = [Math.sin(mark.h) * v, Math.cos(mark.h) * v];
         for (let c = 0; c < 3; c += 2) mark.p[c] += ((c ? Math.cos : Math.sin)(mark.h) * v + hold[c / 2].go(softly(0.6 * (heart.p[c] - mark.p[c]), 11) * E, 1.3, dt)) * dt;
-        at = from.map((x, i) => mix(x, to[i], u));
+        const X = clamp01(shotAge / dur), ease = s.aim ? [smooth(clamp01(X / 0.5)), Math.pow(X, 2.3), smooth(clamp01(X / 0.8)), X * X] : [u, u, u, u];
+        at = from.map((x, i) => mix(x, to[i], ease[i]));
         if (s.creep) { const t = Math.min(13, Math.max(0, shotAge - 0.6 * dur)); at[0] += (s.orbit ?? 0.05) * way * t; at[1] -= s.creep * t; } // (the joins between moves are rounded off here)
         const a4 = mark.h + H + ang.go(at[0], 1.0, dt);
         far.go(at[1], 1.0, dt); up.go(at[2], 1.0, dt); zoom.go(at[3], 1.0, dt);
@@ -502,7 +521,7 @@
         const lift = Math.atan2(face[1].x - cam[1], Math.max(d, 14));
         const free = mix(0.62, 0.85, G) * lift - 0.02 + 0.4 * Math.max(0, lift - 0.5);
         settle = s.tilt === undefined ? Math.min(9, settle + dt) : 0;
-        tilt.go(s.tilt === undefined ? free : s.tilt, mix(1.1, 0.35, smooth(clamp01((settle - 3) / 4))), dt);
+        tilt.go(s.tilt === undefined ? free : s.aim ? Math.atan2(s.aim - cam[1], Math.max(16, far.x)) : s.tilt, mix(1.1, 0.35, smooth(clamp01((settle - 3) / 4))), dt);
         pitch.go(tilt.x, 0.5, dt);
         roll.go(softly(-0.45 * wrap(yaw - was) / Math.max(dt, 1e-3), 0.13), 0.9, dt); // it banks into its turns
         // its eyes stay on them all the way over
@@ -611,6 +630,8 @@
           let best = -1; fits.forEach((_, i) => { const x = suit(i) + (i === 0 && (drop || opening > 0) ? 0.5 : 0) - (i === lastForm ? 0.3 : 0); if (best < 0 || x > best) { best = x; suits = i; } });
           lastForm = suits; tired[suits] = 1; opening = 0; form = FORMS[suits]; suits = Math.max(0.3, fits[lastForm]); event = 0;
           want.eye = 1; sectionAge = 0; whole = 0; risen = 0; second = false;
+          cast.way = Math.random() < 0.5 ? -1 : 1; cast.size = 0.88 + 0.16 * Math.random(); cast.lean = (Math.random() < 0.5 ? -1 : 1) * (0.22 + 0.28 * Math.random());
+          lookAgain = { funnel: 1.5, wheel: 3.5, braid: 4, planet: 2.5 }[form.name] + 3 * Math.random() + (form.name !== 'wheel' && Math.random() < 0.2 ? 99 : 0); // (now and then it just stays and watches)
           birds.forEach((b, k) => { b.wait = drop ? 0 : (form.name === 'funnel' ? 0.8 : 1.8) * Math.random(); b.goal = null; }); // on a drop all at once, otherwise as they notice
           take(stage(form.name), true);
         };
@@ -623,8 +644,8 @@
           // (counted from when it's all there: it stays to be looked at, unless the music falls away under it)
           if (length > 0.85 * form.length && birds.every(b => b.join.x > 0.35)) whole += dt;
           const stay = 8, over = fits[lastForm] < 0.5 * suits && whole > stay, moved = event > 0 && whole > stay, fell = sectionAge > 4 && (liftFast - liftSlow < -0.28 || present < 0.25);
-          if (!second && whole > { funnel: 2, wheel: 2, braid: 5, planet: 3 }[form.name]) { second = true; take(stage(form.name), true); } // and a second look at it
-          const going = shot === 'through' && still < 0.35, out = going && far.x < 7; // (nothing else happens while it's flying through)
+          if (!second && whole > lookAgain) { second = true; take(stage(form.name), true); } // and a second look at it
+          const going = shot === 'through' && still < 0.35, out = going && far.x < 17; // (they let go just before you get there, and stream past the edges of the frame) // (nothing else happens while it's flying through)
           if (going && !out) ;
           else if (opening > 0 && tired[0] < 0.5 && whole > 3 && !out && calm && beat.hit > 0.4) { call(); linked = true; } // the chorus lands, and whatever they were making is swept up into the tornado
           else if ((over || moved || whole > stay + 5 || sectionAge > 30) && (onset || whole > stay + 7) || fell || still > 0.35 || out) {
@@ -633,9 +654,9 @@
             else {
               want.eye = 0; sectionAge = 0; event = 0; linked = false; if (beat.hit) push = 1.4;
               birds.forEach(b => { b.wait = -(out || beat.hit > 0.8 ? 0.3 : still > 0.3 ? 0.8 : 2.2) * Math.random(); }); // a hard hit scatters them, otherwise they peel off
-              const round = form.name === 'funnel' && !fell && still < 0.3; // out from under the tornado, as it comes apart over you
+              const end = draw(form.name + ' ends', ENDS[form.name]), round = !out && end === 'awe' && !fell && still < 0.3; // it may tip its head back as they come apart over you, or do something else entirely
               if (out) passed(); else if (round) behold();
-              take(still > 0.35 ? 'far' : out || round ? 'over' : form.name === 'wheel' ? 'wake' : wide < 0.35 ? 'drift' : ['wake', 'toward', 'stand'][Math.floor(Math.random() * 3)]);
+              take(still > 0.35 ? 'far' : out || round ? 'over' : end === 'awe' || wide < 0.35 && end !== 'far' ? 'drift' : end, true);
             }
           }
         }
@@ -643,7 +664,7 @@
         if (want.low) take('far');
         else if (!want.eye && want.tight > 0.4) take('breath');
         else if (!want.eye && (shotAge > SHOTS[shot].for * mix(1.1, 0.8, wide) && (beat.hit > 0.4 || shotAge > SHOTS[shot].for * 1.15) || shot === 'breath' && want.tight < 0.2)) {
-          if ((shot === 'toward' || shot === 'stand') && wide > 0.4 && awe.ago > 45) { behold(); take('over', true); } // they've been coming at you, and now they go over
+          if ((shot === 'toward' || shot === 'stand') && wide > 0.4 && awe.ago > 45 && Math.random() < 0.5) { behold(); take('over', true); } // they've been coming at you, and now they go over
           const close = ['wake', 'among', 'beside'], open_ = ['toward', 'rise', 'stand'], quiet = ['far', 'drift', 'beside', 'rise'];
           const next = (wide < 0.35 ? quiet : close.includes(shot) ? open_ : close).filter(n => n !== shot);
           if (shotAge) take(next[Math.floor(Math.random() * next.length)]);
