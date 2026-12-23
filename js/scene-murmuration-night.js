@@ -63,7 +63,7 @@
   uniform vec3 uRight, uUp, uFwd, uEye;
   uniform float uBeat, uNote, uLane;
   uniform vec3 uInk[6];             // low, middle and high notes; the beat; its answer; the body at rest
-  uniform float uAspect, uPx, uZoom, uRadius, uTurn, uTime, uLoose, uRest, uSwell, uSpark, uFlip, uGain, uRound, uCrisp;
+  uniform float uAspect, uPx, uZoom, uRadius, uTurn, uTime, uLoose, uRest, uSwell, uSpark, uFlip, uGain, uRound, uCrisp, uHush;
   flat out vec4 vBird;
   flat out vec3 vLight;
   ${NOISE3}
@@ -106,7 +106,7 @@
     float face = 0.5 + 0.5 * sin(6.0 * swirl(c * 1.3 + vec3(uTurn * 0.2, 7.0, 1.0)).y + 2.0 * roll); // bright side to you, or not
     float shy = 0.7 + 0.6 * g.z, lead = 0.05 * q.x;  // (no front is ruler straight)
     float front = clamp(s + lead + 0.06 * (e.x - 0.5), 0.0, 1.0), rear = clamp(1.0 - s + lead + 0.06 * (e.x - 0.5), 0.0, 1.0);
-    float kick = heard(8, 0.40 * front * front) * (1.15 - 0.55 * front), snare = heard(9, 0.36 * rear * rear) * (1.15 - 0.55 * rear);
+    float kick = heard(8, 0.30 * pow(front, 2.4)) * (1.15 - 0.55 * front), snare = heard(9, 0.28 * pow(rear, 2.4)) * (1.15 - 0.55 * rear);
     // a lane each across the body, low to high. In a thin passage the lanes widen, so a lone note has birds to light
     vec3 tones = vec3(0.0);
     float l = (q.x * 0.5 + 0.5) * 7.0, ago = s * 1.3 + 0.03 * e.y;
@@ -121,8 +121,10 @@
                * (0.35 + 0.95 * face * face) * (0.75 + 0.45 * uSwell * sin(s * 9.0 - uTurn * 1.8));
     tones /= 1.0 + 0.7 * max(tones.r, max(tones.g, tones.b));
     light += tones * (0.35 + 0.65 * face) * uNote;
-    light += uInk[3] * kick * (0.35 + 0.65 * face) * uBeat;
-    light += uInk[4] * snare * (0.35 + 0.65 * (1.0 - face)) * uBeat * 0.9;
+    // a beat isn't added on top: the birds it reaches turn over and show its colour, and for an instant everyone else goes dark
+    light *= (1.0 - uHush) * (1.0 - 0.8 * clamp(1.6 * max(kick, snare), 0.0, 1.0));
+    light += uInk[3] * kick * (0.12 + 1.15 * face * face) * uBeat;
+    light += uInk[4] * snare * (0.12 + 1.15 * (1.0 - face) * (1.0 - face)) * uBeat * 0.9;
     light += uInk[2] * uSpark * edge * step(0.90, tick) * 2.2;
     light *= shy;
 
@@ -158,7 +160,7 @@
 
   const SHOW_FRAG = M.FRAG_HEADER + M.GLSL_LIB + `
   uniform sampler2D uSrc, uMirror, uBloom, uHalo;
-  uniform vec3 uRight, uUp, uFwd, uEye, uAir, uFlock, uLit;
+  uniform vec3 uRight, uUp, uFwd, uEye, uAir, uFlock, uLit, uCast;
   uniform vec4 uRings[${RINGS}];    // where on the water, how far out, how strong
   uniform vec2 uRes;
   uniform float uAspect, uZoom, uTime, uGlow;
@@ -168,6 +170,9 @@
     vec3 col = texture(uSrc, vUV).rgb + texture(uBloom, vUV).rgb * 0.50 + texture(uHalo, vUV).rgb * 0.45;
     float up = abs(d.y);
     vec3 air = uAir * 1.7 * (0.9 + 5.0 * exp(-up * 6.0) * (0.45 + uGlow) + 1.2 * exp(-up * 1.8)); // the air over the water holds a little of the light
+    // a flash that size lights the haze behind it and the water below it
+    vec3 at = uFlock - uEye; float near_ = max(0.0, dot(normalize(d.xz + 1e-5), normalize(at.xz + 1e-5)));
+    air += uCast * pow(near_, 6.0) * (0.16 * exp(-up * 7.0) + 0.05 * exp(-up * 2.0));
     if (d.y < 0.0) {
       float t = uEye.y / max(-d.y, 1e-3);
       vec2 w = uEye.xz + d.xz * t;
@@ -188,6 +193,8 @@
       float graze = pow(1.0 - min(up, 1.0), 4.0);
       col += m / sum * mix(0.35, 0.80, graze) + air * mix(0.25, 0.85, graze);
       col += uAir * length(n) * 60.0 * (0.2 + uGlow);
+      float under = length(w - uFlock.xz) / (14.0 + 0.8 * uFlock.y);
+      col += uCast * exp(-under * under) * (0.05 + 9.0 * length(n)) * far;
       // tiny living lights in the water, each in its own place: they show how fast you're going,
       // and they wake where the flock passes over and where a ring runs through them
       float metre = 0.5 * uRes.y * uZoom / t; // px
@@ -270,7 +277,7 @@
       const heart = { p: [0, 22, 0], v: [0, 0, 14], h: Math.random() * 6.28, y: 26 };
       const mark = { p: [0, 0, 0], h: heart.h + 0.6, back: [0, 0], v: [0, 0] }; // the middle of the stage: it travels its own way, whatever the birds do
       const birds = Array.from({ length: STREAMS }, (_, k) => ({ p: [k, 22, 0], v: [0, 0, 14], round: k * 1.57, spin: k * 2.4, bank: heavy(0), was: null, join: heavy(0), wait: 0, goal: null }));
-      let length = 3.5, push = 0, surge = 0, rush = 0;
+      let length = 3.5, push = 0, surge = 0, rush = 0, hush = 0; const flare = [0, 0];
 
       const drift = (t, a) => 0.62 * Math.sin(t + a) + 0.38 * Math.sin(1.73 * t + 2.1 * a); // -1..1, never quite repeating
       // ---- formations: now and then they all agree on a shape, hold it for a few bars, and let it go ----
@@ -573,7 +580,9 @@
         }
         if (beat.hit) glow[snare ? 9 : 8] = Math.max(glow[snare ? 9 : 8], 0.35 + 0.75 * beat.hit);
         else if (beat.nudge) glow[8] = Math.max(glow[8], 0.55 * beat.nudge);
+        for (let c = 0; c < 2; c++) flare[c] = Math.max(flare[c] * Math.exp(-dt / 0.22), beat.hit && c === +snare ? 0.35 + 0.65 * beat.hit : 0);
 
+        hush = Math.max(hush * Math.exp(-dt / 0.28), beat.hit ? 0.4 + 0.6 * beat.hit : 0);
         // the beat drives the flight, and a snare turns it
         if (beat.hit) push = Math.max(push, beat.hit);
         push *= Math.exp(-dt / 0.24); surge += (push - surge) * ease(dt, 0.035);
@@ -732,7 +741,7 @@
             target.clear(0, 0, 0, 0);
             gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo); gl.viewport(0, 0, target.w, target.h);
             view(pBird).tex('uPath', pathTex, 0).tex('uHeard', heardTex, 1).v3('uEye', ...cam).f('uPx', target.h).f('uRadius', size.x).f('uTurn', turn)
-              .f('uLoose', mix(1, 0.55, Math.max(tight.x, crisp.x))).f('uCrisp', clamp01(crisp.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.15).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
+              .f('uLoose', mix(1, 0.55, Math.max(tight.x, crisp.x))).f('uCrisp', clamp01(crisp.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 2.0).f('uHush', 0.65 * Math.min(1, hush)).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
             gl.uniform3fv(gl.getUniformLocation(pBird.handle, 'uInk'), ink.subarray(0, 18));
             pBird.bind();
             gl.bindVertexArray(vao);
@@ -746,7 +755,7 @@
           const ringData = new Float32Array(RINGS * 4);
           rings.forEach((w, i) => ringData.set([w.x, w.z, w.r, w.power], i * 4));
           view(pShow).tex('uSrc', main.tex, 0).tex('uMirror', mirror.tex, 1).tex('uBloom', bloom.tex, 2).tex('uHalo', halo.tex, 3)
-            .v3('uAir', ink[18], ink[19], ink[20]).v3('uFlock', ...mid).v3('uLit', ink[3], ink[4], ink[5]).f4v('uRings', ringData).v2('uRes', glc.width, glc.height).v3('uEye', ...cam).f('uGlow', clamp01(0.4 * wide + 0.5 * hits.beat));
+            .v3('uAir', ink[18], ink[19], ink[20]).v3('uFlock', ...mid).v3('uLit', ink[3], ink[4], ink[5]).v3('uCast', ...[0, 1, 2].map(c => 1.8 * (flare[0] * ink[9 + c] + flare[1] * ink[12 + c]))).f4v('uRings', ringData).v2('uRes', glc.width, glc.height).v3('uEye', ...cam).f('uGlow', clamp01(0.4 * wide + 0.5 * hits.beat));
           glc.draw(pShow, out);
         },
         dispose() {
