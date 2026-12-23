@@ -18,8 +18,8 @@
 > present.
 
 **ORPHIC turns whatever you're already playing into a living, generative
-light show.** Seventeen GPU pattern simulations — slime molds, fluids, fractals,
-flocks, nebulae — react live to **anything coming out of your speakers**
+light show.** More than twenty GPU scenes — slime molds, fluids, fractals, flocks,
+nebulae, black holes, singing sand — react live to **anything coming out of your speakers**
 (Spotify, YouTube, a DJ set, a film), and an automatic speech-vs-music detector
 re-tunes the visuals the moment a voice takes over. Run it as a desktop app
 (Electron) that captures **everything on the machine** natively, or as a
@@ -50,7 +50,7 @@ _Read the story behind ORPHIC at [horizonfall.com/projects/orphic](https://horiz
   </tr>
 </table>
 
-<sub>Six of seventeen scenes, captured live to a synthetic groove. The full set is in the in-app pattern panel (press <code>s</code>).</sub>
+<sub>Six of the scenes, captured live to a synthetic groove. The full set is in the in-app pattern panel (press <code>g</code>).</sub>
 
 ## Run it — web
 
@@ -95,6 +95,7 @@ likely be packaged by adding a Linux target. No promises.
 npm install
 npm run dev          # develop (renderer is static — reload with Cmd/Ctrl+R)
 npm run test:smoke   # build + run the all-scenes self-test inside Electron
+npm run test:audio   # check the audio engine against known sounds
 npm run dist:mac     # package (also: dist:win)
 ```
 
@@ -152,7 +153,7 @@ To sign properly (no warning for downloaders):
 
 The HUD (wakes on mouse move): scene pill with pattern number + auto-cycle
 progress (click it for the full pattern panel), live BPM with a beat-pulsing
-dot, music/speech/ambient badge, auto-cycle toggle, fullscreen, and a stop
+dot, music/speech/ambient badge, system-audio and microphone buttons, auto-cycle toggle, fullscreen, and a stop
 button back to the landing screen. In the desktop app a centered transport
 cluster (previous · play/pause · next) drives whatever the OS is playing —
 Spotify/Music on macOS, media keys on Windows, MPRIS on Linux.
@@ -161,7 +162,9 @@ Spotify/Music on macOS, media keys on Windows, MPRIS on Linux.
 |---|---|
 | `space` / `enter` | landing: start capture · panel: select the highlighted pattern |
 | `space` | playing: skip to the next pattern |
-| `s` / click the scene pill | pattern panel — all seventeen; arrows navigate the grid, click or enter to pick |
+| `s` | system audio on / off |
+| `m` | microphone on / off |
+| `g` / right-click / click the scene pill | pattern panel: arrows navigate the grid, click or enter to pick |
 | `←` `→` | previous / next pattern (in the panel: move across the grid) |
 | `↑` `↓` | move up / down the pattern grid (panel open) |
 | `a` | toggle auto-cycle (switches pattern every ~45 s, on a beat) |
@@ -170,7 +173,7 @@ Spotify/Music on macOS, media keys on Windows, MPRIS on Linux.
 | `j` / `l` | previous / next track (desktop app) |
 | `esc` | close the panel — or, while playing, stop capture back to the landing |
 
-## The seventeen patterns
+## The patterns
 
 | # | scene | system | reacts how |
 |---|---|---|---|
@@ -191,35 +194,60 @@ Spotify/Music on macOS, media keys on Windows, MPRIS on Linux.
 | 15 | **stellar nursery · ember nebula** | raymarched volumetric gyroid gas, emission/absorption | beats detonate shockwave shells through the gas, percussive energy flares the core star, harmonic content makes the gas glow, radius shells lit per-frequency; rests thin it to a dim ember and pull the camera away — the return is a supernova |
 | 16 | **vocal tract · resonant cavity** | 2D FDTD acoustic wave field ringing inside a tube shaped like the vocal tract (closed glottis, open lips) | speech scene: a glottal pulse train at the live pitch drives the inlet and the formants bloom as bright vertical lobes; the vowel reshapes the tube (F1 openness, F2 frontness — /i/ and /a/ resonate as different bodies), unvoiced sibilants inject turbulent hiss, silence damps to black |
 | 17 | **sync swarm · swarmalators** | O'Keeffe–Hong–Strogatz (2017) swarmalators: 4,096 agents each carrying a position *and* an internal phase, coupled both ways (phase reads as hue) | loudness drives the rainbow disc to rotate harder and brighter, beats breathe a pulse outward, a slow tide morphs between a tight ring, splintered clusters and a drifting cloud; only true rests disperse it to the dark |
+| 18 | **event horizon · gravitational lensing** | a Schwarzschild black hole: light rays traced along curved paths, with a glowing accretion disk | bass deepens the bending and pulls the camera in, loudness spins and brightens the disk, beats flare the thin photon ring; rests dim it to an ember and the return floods it with light |
+| 19 | **orbital cloud · hydrogen wavefunction** | 262k+ walkers sampling the hydrogen electron density \|ψ\|² | big musical moments move the electron to a new orbital through a real superposition; pitch, brightness and harmony choose which one, and the spectrum lights the tips of the lobes |
+| 20 | **two-body · warped spacetime** | real Newtonian gravity: two heavy bodies, a lighter companion and passing wanderers on a warped grid | the orbits are left to physics; the stars carry the music, with inner ones on the bass and outer ones on the treble, and a big return can capture a new body |
+| 21 | **band choir · spectrum voices** | eight orbs on soft physics, one per frequency band | the big orb is the beat, with snares hitting hardest and kicks lighter; the others each follow their own band. They draw together when the song holds back, and the first hit after that bursts them apart |
+| 22 | **band scope · analysis debug** | everything the audio engine hears, on one screen | a diagnostic view: kicks and snares, eight bands, notes, tempo, stereo position and how full the song is |
 
 ## How it listens
 
-- 4096-bin FFT (Web Audio `AnalyserNode`) → band energies with asymmetric
-  attack/release envelopes, AGC-normalized level, spectral centroid / flatness /
-  rolloff, half-wave-rectified spectral flux
-- onsets via adaptive threshold (mean + 1.6 σ over ~4 s of flux history)
-- tempo via autocorrelation of the onset-strength signal; beat phase re-anchors
-  on strong onsets and coasts through silent gaps
-- pitch via NSDF-style autocorrelation (80–1000 Hz)
-- HPSS (Fitzgerald 2010 median-filter proxy): time-median of the spectrogram
-  ≈ harmonic (sustained) energy, frequency-median ≈ percussive (transient)
-  energy — so scenes can tell chords from drum hits
-- rests: a `quiet` envelope rises ~0.6 s into silence and snaps away on
-  sound; `burst` spikes when music returns after a real rest — scenes freeze,
-  dim or collapse during rests and detonate on the return
-- chroma: per-bin energy folded into 12 pitch classes (55 Hz–5 kHz); scenes
-  derive a "key hue" from its circular mean on the circle of fifths, so
-  consonant harmony lands on related colors
-- per-frequency GPU access: the raw FFT and waveform are uploaded as 1D
-  textures every frame, plus a scrolling 512×256 spectrogram history target
-  (log-frequency rows + peak-decay envelope) — scenes sample these via the
-  shared `spec()` / `specLog()` / `wave()` GLSL helpers, so individual
-  frequencies (not just band scalars) can drive structure
-- **phase accumulators** — loudness counters that advance faster when the music
-  is louder — drive all slow scene motion (no per-frame amplitude jitter)
-- speech vs music: syllabic-rate (≈4 Hz) energy modulation, pause ratio,
-  voiced/unvoiced alternation, beat confidence — smoothed with hysteresis; the
-  HUD badge shows the current decision and scenes re-tune accordingly
+ORPHIC hears in two layers. The newer one, the **band engine**
+([`js/band-analysis.js`](js/band-analysis.js)), currently drives chladni resonance,
+band choir, band scope, the BPM readout and the timing of automatic scene changes. The
+other scenes still use the original layer and are moving across one at a time
+([plan](docs/REACTIVITY-ALIGNMENT.md)).
+
+**The band engine**
+
+- **Eight bands, bass to air.** Each is judged against its own last few seconds, so quiet
+  treble is as easy to see as loud bass. Results are built to be the same at any refresh
+  rate and at normal playback volumes.
+- **Kicks and snares** come from a small trained model
+  ([`js/kick-model.js`](js/kick-model.js)) that runs on your machine. It learned from
+  separated drum tracks and hand-tapped songs to tell a kick from a bass note. A kick is
+  reported about 20 to 50 ms after it starts.
+- **Hits in any band:** hi-hats, piano notes, strums and consonants, each with the bands
+  it touched.
+- **Notes:** which of the 12 pitch classes are sounding, and which were just struck.
+- **The shape of the song:** how full this passage is compared with the rest, whether it
+  is building or thinning, and when it is holding back. A drop is the first kick or snare
+  after the music has held back.
+- **Tempo** is worked out from the hits it hears. It is a prediction, so scenes use it for
+  ornament and never for anything that has to land on the beat.
+- **Stereo:** where each band sits from left to right.
+
+It isn't perfect. Plucked bass can still pass for a kick, very soft kicks can be missed,
+and the tempo can come out at half or double speed. Band scope shows what it hears, which
+is the quickest way to check a song.
+
+**The original layer** ([`js/features.js`](js/features.js))
+
+- a 4096-point FFT (Web Audio `AnalyserNode`) → bass/mid/treble envelopes, loudness,
+  spectral centroid and flatness, and spectral flux
+- onsets from an adaptive threshold, and tempo by autocorrelation
+- a harmonic/percussive split (Fitzgerald 2010, median-filter proxy)
+- rests: `quiet` rises into silence and `burst` marks the music returning, so scenes dim
+  or freeze and then open up again
+- pitch (80–1000 Hz) and vowel formants, which vocal tract is built on
+
+**Shared by both**
+
+- the raw spectrum, the waveform and a scrolling spectrogram are uploaded as textures
+  every frame, so single frequencies can drive a scene
+- slow motion runs on clocks that go faster when there is more sound, which avoids jitter
+- speech or music: syllable-rate (≈4 Hz) modulation, pauses, voicing and beat confidence,
+  smoothed so it doesn't flicker. The badge shows the current answer, and scenes re-tune
 
 Design choices follow the verified findings of a deep research pass (June 2026):
 Gray-Scott F/k as the ideal two-scalar audio target (Munafo's xmorphia map),
@@ -227,8 +255,7 @@ Lenia for stability under live perturbation (Plantec et al. 2023), envelope-
 smoothed + AGC-normalized mappings and phase accumulators over raw values
 (Listeningway, Graf-Opara-Barthet 2021 user study), event triggers for beats
 and onsets (Patin's 1.3× energy rule lineage), and the IEEE/ACM TASLP 2020
-finding that speech traces smooth arcs in time-frequency space — which scene 9
-renders literally.
+finding that speech traces smooth arcs in time-frequency space.
 
 ## Developer notes
 
