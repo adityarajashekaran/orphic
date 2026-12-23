@@ -1,4 +1,4 @@
-/* ORPHIC scene — HYPERDRIVE II · night flight
+/* ORPHIC scene — HYPERDRIVE · night flight
  * A flight down a neon tunnel, towards a light you never reach. The song is the ship.
  *
  *   YOU ARE THE SOURCE. What sounds now is right beside you, and races ahead down the
@@ -301,7 +301,7 @@
   const clamp01 = x => Math.min(1, Math.max(0, x));
 
   M.registerScene({
-    name: 'hyperdrive II · night flight',
+    name: 'hyperdrive · night flight',
     modes: ['music'],
     create(glc) {
       const gl = glc.gl;
