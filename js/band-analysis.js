@@ -15,7 +15,8 @@
  *                   SOFT one that people don't tap along to. 20-50 ms after it starts.
  *                   Judged by a small learned model (kick-model.js), so bass notes,
  *                   wobbles and snares are meant to stay out.
- *   snareTransient  a snare or clap, the same way. A drum that is both reports both.
+ *   snareTransient  a snare or clap, the same way. A drum that is both reports both. One
+ *                   played softer than this song's usual snare reads lower, down to 0.4.
  *   onset[b]        which bands were struck and how sharply, 0..1, for ANY sound
  *                   (hats, notes, strums, consonants). One hit reports all the bands
  *                   it touched in the same frame. 10-35 ms (band-onsets.js)
@@ -117,7 +118,10 @@
   const SNARE_LIKELY = 0.4;  // late score that counts as a snare
   const SNARE_REFR = 0.080;  // no two snares closer than this
   // a hard guitar strum can sound like a snare. With no beat going, it probably is one
-  const SNARE_ALONE = 3;     // late score needed then
+  const SNARE_ALONE = 4;     // late score that proves a beat then...
+  const SNARE_ONCE = 2.7;    // ...that counts, but proves nothing...
+  const SNARE_TWICE = 2;     // ...and that counts if it is the second...
+  const TWICE_T = 2;         // s, ...within this: strums rarely manage two
   const BEAT_T = 4;          // s; a beat is going if there was a sure drum within this
   const SNARE_HALF_T = 1.5;  // s, half-life of the loudness snares are judged against
   const KICK_LEARN = 0.3;    // how far each kick moves the song's learned kick level
@@ -220,10 +224,11 @@
   }
 
   /** A normal hit of this song lands near 0.92, however loud the song. A quieter
-   * one still punches; only doubt about what it is makes it weaker. */
-  function strength(size, usual, doubt) {
+   * one still punches (`least`), unless it is a snare: those are played soft on
+   * purpose. Doubt about what it is makes either weaker. */
+  function strength(size, usual, doubt, least = 0.8) {
     const s = 0.92 + 0.35 * Math.log(size / (usual || size));
-    return Math.max(0.4, Math.min(1, Math.max(0.8, s)) * (1 - 0.3 * doubt));
+    return Math.max(0.4, Math.min(1, Math.max(least, s)) * (1 - 0.3 * doubt));
   }
 
   /** Snares and claps: nominated by a sudden crack, judged by the same kind of
@@ -232,19 +237,20 @@
     const BACK = 30, GAP = 5, crackHist = new Float32Array(BACK + 1);
     const REFR = Math.round(SNARE_REFR / LOW_HOP), { earlyAt, lateAt } = ear.snare;
     const kMix = Math.pow(0.5, LOW_HOP / SNARE_HALF_T), QUIET_HOPS = Math.round(QUIET_T / LOW_HOP);
-    const BEAT_HOPS = Math.round(BEAT_T / LOW_HOP);
+    const BEAT_HOPS = Math.round(BEAT_T / LOW_HOP), TWICE_HOPS = Math.round(TWICE_T / LOW_HOP);
     let idx = 0, since = REFR, fired = false, weak = false, level = 0, usual = 0, peak = 0, hush = 0;
     let sinceDrum = Infinity; // hops since the latest sure drum
+    let sinceHunch = Infinity; // ...and since something that could well have been a snare
     const heardDrum = () => { sinceDrum = 0; };
     function step() {
-      sinceDrum++;
+      sinceDrum++; sinceHunch++;
       let crack = 0, all = 0;
       for (let b = 0; b < 3; b++) crack += ear.at(b, 4, 6) / 3;
       for (let b = 0; b < 10; b++) all += ear.at(b, 0, 7) / 10;
       crack = Math.sqrt(crack); all = Math.sqrt(all);
       level = Math.max(all, level * kMix);
       hush = all < 0.002 ? hush + 1 : 0;
-      if (hush > QUIET_HOPS) { level = usual = 0; sinceDrum = Infinity; }
+      if (hush > QUIET_HOPS) { level = usual = 0; sinceDrum = sinceHunch = Infinity; }
       let before = 0; // loudest crack from BACK to GAP hops ago
       for (let b = GAP; b <= BACK; b++) before = Math.max(before, crackHist[(idx - b + 2 * (BACK + 1)) % (BACK + 1)]);
       crackHist[idx] = crack; idx = (idx + 1) % (BACK + 1);
@@ -255,14 +261,15 @@
         peak = Math.max(peak, crack);
         let out = 0;
         if (since === earlyAt && ear.snare.early(since, level) > SURE) {
-          fired = true; out = strength(peak, usual, 0); heardDrum();
+          fired = true; out = strength(peak, usual, 0, 0); heardDrum();
         }
         if (since === lateAt) {
           if (!fired) {
             const z = ear.snare.late(since, level);
-            fired = z > (sinceDrum <= BEAT_HOPS ? SNARE_LIKELY : SNARE_ALONE);
+            fired = z > (sinceDrum <= BEAT_HOPS ? SNARE_LIKELY : sinceHunch <= TWICE_HOPS ? SNARE_TWICE : SNARE_ONCE);
+            if (z > SNARE_TWICE) sinceHunch = 0;
             if (z > SNARE_ALONE) heardDrum();
-            if (fired) out = strength(peak, usual, Math.max(0, (CERTAIN - z) / (CERTAIN - SNARE_LIKELY)));
+            if (fired) out = strength(peak, usual, Math.max(0, (CERTAIN - z) / (CERTAIN - SNARE_LIKELY)), 0);
           }
           if (fired) usual += (peak - usual) * (usual ? KICK_LEARN : 1);
           else since = REFR; // listen again at once
