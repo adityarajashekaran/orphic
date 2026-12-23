@@ -17,6 +17,10 @@
  *   holding back, and the drop   it winds into a ball, bursts, and spins up into a funnel
  *   silence  it comes down until it nearly meets its own reflection, and any formation lets go
  *
+ * Colour: starlings are iridescent, so the colour is in the angle and sweeps down the body as they turn.
+ * How far it sweeps is the music's: nearly silver when quiet, the whole plumage at full height. Darkness
+ * is the base, the haze is always another hue than the birds, and a new plumage runs from front to tail.
+ *
  * Nothing is tied down: the flock roams, and each group steers for itself. Formations are the
  * music's choice, never a timer's: opening up or a drop spins a funnel, a settled groove turns a
  * wheel, many notes weave a braid, held chords without drums gather a planet. Groups fly to
@@ -35,6 +39,7 @@
   const PATH = 256;         // samples along a leader's recent path
   const HEARD = 256, ROWS = 10, TICK = 0.01; // the last 2.5 s of light: eight bands, kick, snare
   const RINGS = 5;
+  const SHEEN = 64;         // steps of colour in a plumage
   const BODY = 60;          // m from the first bird of a group to the last
 
   const NOISE3 = `
@@ -62,7 +67,9 @@
   uniform sampler2D uHeard;         // one row per sound: how bright it was, newest first
   uniform vec3 uRight, uUp, uFwd, uEye;
   uniform float uBeat, uNote, uLane;
+  uniform sampler2D uCoat;          // the sheen of the feathers, low notes to high: the plumage it had, the one it has
   uniform vec3 uInk[6];             // low, middle and high notes; the beat; its answer; the body at rest
+  uniform float uOpen, uMoult;      // how much of its colour the music has let out; how far a new plumage has spread
   uniform float uAspect, uPx, uZoom, uRadius, uTurn, uTime, uLoose, uRest, uSwell, uSpark, uFlip, uGain, uRound, uCrisp, uHush;
   flat out vec4 vBird;
   flat out vec3 vLight;
@@ -70,6 +77,11 @@
   vec4 along(int k, float s) {
     float x = clamp(s, 0.0, 0.9999) * ${PATH - 1}.0; int i = int(x);
     return mix(texelFetch(uPath, ivec2(i, k), 0), texelFetch(uPath, ivec2(i + 1, k), 0), x - float(i));
+  }
+  vec3 coat(float x, float moult) {
+    x = clamp(x, 0.0, 0.9999) * ${SHEEN - 1}.0; int i = int(x); float f = x - float(i);
+    return mix(mix(texelFetch(uCoat, ivec2(i, 0), 0).rgb, texelFetch(uCoat, ivec2(i + 1, 0), 0).rgb, f),
+               mix(texelFetch(uCoat, ivec2(i, 1), 0).rgb, texelFetch(uCoat, ivec2(i + 1, 1), 0).rgb, f), moult);
   }
   float heard(int row, float ago) { // seconds ago
     float x = clamp(ago / ${TICK}, 0.0, ${HEARD - 2}.0); int i = int(x);
@@ -104,6 +116,13 @@
 
     // ---- light: which birds are turning, and what they turned for ----
     float face = 0.5 + 0.5 * sin(6.0 * swirl(c * 1.3 + vec3(uTurn * 0.2, 7.0, 1.0)).y + 2.0 * roll); // bright side to you, or not
+    // a starling's feathers are iridescent, like oil on water: the colour is in the angle, so it
+    // runs down the body with every turn. The fuller the music, the wider the sweep
+    vec3 back = normalize(over + 0.55 * big + 0.30 * small + 0.25 * (e - 0.5));
+    float tilt = abs(dot(back, normalize(uEye - p)));
+    float moult = smoothstep(0.0, 0.25, uMoult * 1.3 - s - 0.05 * e.z); // a new plumage runs from the front to the tail
+    vec3 sheen = coat(0.12 + 0.10 * float(k) * uOpen + mix(0.16, 0.78, uOpen) * tilt, moult);
+    sheen = mix(vec3(dot(sheen, vec3(0.30, 0.50, 0.20))) * vec3(0.92, 0.97, 1.10), sheen, mix(0.30, 1.0, uOpen));
     float shy = 0.7 + 0.6 * g.z, lead = 0.05 * q.x;  // (no front is ruler straight)
     float front = clamp(s + lead + 0.06 * (e.x - 0.5), 0.0, 1.0), rear = clamp(1.0 - s + lead + 0.06 * (e.x - 0.5), 0.0, 1.0);
     float kick = heard(8, 0.40 * front * front) * (1.15 - 0.55 * front), snare = heard(9, 0.36 * rear * rear) * (1.15 - 0.55 * rear);
@@ -113,13 +132,14 @@
     for (int i = 0; i < 7; i++) {
       float n = heard(i + 1, ago); if (n < 0.01) continue;
       float x = (l - float(i) - 0.5) / uLane;
-      tones += (i < 3 ? mix(uInk[0], uInk[1], float(i) / 3.0) : mix(uInk[1], uInk[2], float(i - 2) / 4.0)) * n * exp(-x * x);
+      tones += coat(0.04 + 0.92 * float(i) / 6.0 + 0.22 * (tilt - 0.5) * uOpen, moult) * n * exp(-x * x);
     }
     float edge = smoothstep(0.75, 1.0, abs(q.x)), tick = fract(sin(float(id % 9973u) * 12.9898 + floor(uTime * 20.0) * 78.233) * 43758.5453);
 
-    vec3 light = mix(uInk[5], mix(uInk[0], uInk[1], smoothstep(0.35, 0.95, face)), 0.65) * uRest
+    vec3 light = sheen * uRest * mix(0.8, 1.1, uOpen)
                * (0.35 + 0.95 * face * face) * (0.75 + 0.45 * uSwell * sin(s * 9.0 - uTurn * 1.8));
     tones /= 1.0 + 0.7 * max(tones.r, max(tones.g, tones.b));
+    tones = mix(vec3(dot(tones, vec3(0.30, 0.50, 0.20))) * vec3(0.95, 1.0, 1.12), tones, mix(0.40, 1.0, smoothstep(0.1, 0.6, uOpen))); // (quiet music is nearly silver)
     light += tones * (0.35 + 0.65 * face) * uNote;
     // for an instant everyone dims, and the beat runs through them: a kick from the front, a snare from the tail
     light *= 1.0 - uHush;
@@ -160,16 +180,16 @@
 
   const SHOW_FRAG = M.FRAG_HEADER + M.GLSL_LIB + `
   uniform sampler2D uSrc, uMirror, uBloom, uHalo;
-  uniform vec3 uRight, uUp, uFwd, uEye, uAir, uFlock, uLit, uCast;
+  uniform vec3 uRight, uUp, uFwd, uEye, uAir, uSky, uFlock, uLit, uCast;
   uniform vec4 uRings[${RINGS}];    // where on the water, how far out, how strong
   uniform vec2 uRes;
-  uniform float uAspect, uZoom, uTime, uGlow;
+  uniform float uAspect, uZoom, uTime, uGlow, uOpen;
   void main() {
     vec2 q = (vUV * 2.0 - 1.0) * vec2(uAspect, 1.0) / uZoom;
     vec3 d = normalize(uFwd + uRight * q.x + uUp * q.y);
     vec3 col = texture(uSrc, vUV).rgb + texture(uBloom, vUV).rgb * 0.50 + texture(uHalo, vUV).rgb * 0.45;
     float up = abs(d.y);
-    vec3 air = uAir * 1.7 * (0.9 + 5.0 * exp(-up * 6.0) * (0.45 + uGlow) + 1.2 * exp(-up * 1.8)); // the air over the water holds a little of the light
+    vec3 air = uSky * 1.5 * (0.7 + 1.1 * exp(-up * 1.8)) + mix(vec3(dot(uAir, vec3(0.33))), uAir, 0.78) * 1.7 * (1.7 * exp(-up * 9.0) * (0.35 + uGlow) + 1.1 * exp(-up * 3.0) * (0.6 + 0.6 * uGlow)) * mix(0.45, 1.0, uOpen); // the air over the water holds a little of the light
     // a flash that size lights the haze behind it and the water below it
     vec3 at = uFlock - uEye; float near_ = max(0.0, dot(normalize(d.xz + 1e-5), normalize(at.xz + 1e-5)));
     air += uCast * pow(near_, 6.0) * (0.16 * exp(-up * 7.0) + 0.05 * exp(-up * 2.0));
@@ -225,18 +245,40 @@
     fragColor = vec4(col, 1.0);
   }`;
 
-  // Plumages, chosen by the mood of the music: major, bright, driving (0..1).
-  // Low, middle and high notes; the beat; its answer; the body at rest; the air
+  // Plumages, chosen by the mood of the music: major, bright, driving (0..1). Each is a whole room:
+  // the sheen of the feathers from low notes to high, the kick, the snare, the haze on the horizon
+  // and the dark above it. The haze is never the colour of the flock: against another hue, both glow
   const FEATHERS = [
-    { name: 'starling',   mood: [0.45, 0.42, 0.45], ink: ['4a2cf0', '12a89a', 'b4f07a', 'ff9a48', 'd8a8ff', '2a3c78', '0a1024'] },
-    { name: 'kingfisher', mood: [0.80, 0.52, 0.55], ink: ['0c4cff', '10c4e4', 'c4fff2', 'ff7030', 'ffd49a', '1c4c7c', '061222'] },
-    { name: 'flamingo',   mood: [0.70, 0.46, 0.68], ink: ['6a3cc8', 'e8709c', 'ffcdb0', 'ffc070', 'f2a0c4', '4a3468', '16081c'] },
-    { name: 'firebird',   mood: [0.38, 0.38, 0.75], ink: ['b0183c', 'ff5c20', 'ffd868', 'ffc458', '6ab8ff', '5c2430', '180a0c'] },
-    { name: 'peacock',    mood: [0.58, 0.58, 0.45], ink: ['1840d8', '08b88c', 'e8d868', 'b070ff', 'a8ffd0', '185058', '04141a'] },
-    { name: 'barn owl',   mood: [0.60, 0.40, 0.18], ink: ['4c64b8', 'a8c0f0', 'fff0d8', 'ffb870', 'b8ccff', '3c4870', '0a0e1a'] },
+    { name: 'starling',  mood: [0.45, 0.42, 0.45], coat: ['4a1fd0', '1f62f0', '10b4a6', '9be27c', 'ffe08a'], ink: ['ff6f4e', 'dca0ff', '2a0c34', '07050f'] },
+    { name: 'velvet',    mood: [0.38, 0.36, 0.72], coat: ['6a0c48', 'c4164e', 'ff5a48', 'ffa070', 'ffe2c0'], ink: ['ffc56a', '62c4ff', '2a0716', '080307'] },
+    { name: 'nacre',     mood: [0.62, 0.42, 0.18], coat: ['5a6cd0', 'a08cf0', 'f0a8cc', 'ffd2b0', 'dcfff2'], ink: ['ffa07c', 'a4dcff', '141a38', '05060e'] },
+    { name: 'absinthe',  mood: [0.52, 0.56, 0.52], coat: ['064e6a', '08a084', '6cd45c', 'e4e45c', 'fff4c4'], ink: ['ff5a96', 'b8a4ff', '03262a', '020a0c'] },
+    { name: 'midnight',  mood: [0.55, 0.50, 0.80], coat: ['2a18d0', '7a1cf0', 'e02cc4', 'ff6a90', 'ffc49c'], ink: ['24dce4', 'ffdc84', '180a40', '06030f'] },
+    { name: 'gilt',      mood: [0.82, 0.44, 0.58], coat: ['7a2c12', 'd0661a', 'ffae40', 'ffe092', 'fff8ea'], ink: ['ff4668', '7ab4ff', '081c3a', '03060e'] },
+    { name: 'kingfisher', mood: [0.80, 0.60, 0.48], coat: ['0c34e0', '0a88f0', '20dce0', 'a8fbe4', 'ffd49a'], ink: ['ff6a30', 'ffa8d4', '2c1024', '08040a'] },
   ];
   const rgb = h => [0, 2, 4].map(i => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 1.8)); // (to light, not paint)
-  for (const f of FEATHERS) f.flat = new Float32Array(f.ink.flatMap(rgb));
+  // between two colours it goes by OKLab, where equal steps look equal and the middle never turns grey
+  const toLab = ([r, g, b]) => {
+    const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0515 * b), m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b), s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.6300 * b);
+    return [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.9780 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s];
+  };
+  const fromLab = ([L, a, b]) => {
+    const l = (L + 0.3963 * a + 0.2158 * b) ** 3, m = (L - 0.1056 * a - 0.0639 * b) ** 3, s = (L - 0.0895 * a - 1.2915 * b) ** 3;
+    return [4.0767 * l - 3.3077 * m + 0.2310 * s, -1.2685 * l + 2.6098 * m - 0.3413 * s, -0.0042 * l - 0.7034 * m + 1.7076 * s].map(v => Math.max(0, v));
+  };
+  // (every kick and snare as bright to the eye as the next, whatever its hue)
+  const even = c => { const k = 0.60 / (0.30 * c[0] + 0.59 * c[1] + 0.11 * c[2]); return c.map(v => v * k); };
+  for (const f of FEATHERS) {
+    const [kick, snare] = f.ink.map(h => even(rgb(h)));
+    const [haze, dark] = f.ink.slice(2).map(rgb), stops = f.coat.map(rgb), labs = stops.map(toLab);
+    f.flat = new Float32Array([stops[0], stops[2], stops[4], kick, snare, stops[1], haze, dark].flat());
+    f.sheen = new Float32Array(SHEEN * 4);
+    for (let i = 0; i < SHEEN; i++) {
+      const x = i / (SHEEN - 1) * (labs.length - 1), n = Math.min(labs.length - 2, Math.floor(x)), t = x - n;
+      f.sheen.set(fromLab(labs[n].map((v, c) => v + (labs[n + 1][c] - v) * t)), i * 4);
+    }
+  }
 
   const ease = (dt, t) => 1 - Math.exp(-dt / t), mix = (a, b, x) => a + (b - a) * x;
   const clamp01 = x => Math.min(1, Math.max(0, x)), smooth = x => x * x * (3 - 2 * x);
@@ -263,7 +305,7 @@
         gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, fmt, gl.FLOAT, null);
         return t;
       };
-      const pathTex = table(PATH, STREAMS, gl.RGBA32F, gl.RGBA), heardTex = table(HEARD, ROWS, gl.R32F, gl.RED);
+      const pathTex = table(PATH, STREAMS, gl.RGBA32F, gl.RGBA), heardTex = table(HEARD, ROWS, gl.R32F, gl.RED), coatTex = table(SHEEN, 2, gl.RGBA32F, gl.RGBA);
       const pathData = new Float32Array(PATH * STREAMS * 4), heard = new Float32Array(HEARD * ROWS), glow = new Float32Array(ROWS);
 
       // ---- the flight: nothing is tied down. The heart of the flock roams over the water, and
@@ -544,6 +586,7 @@
       const hits = M.makeHits(), tension = M.makeTension(), rings = [];
       const tired = [0, 0, 0, 0];
       let still = 0, pitchOf = 0.5, side = 1, rest = 0.3, spark = 0, second = false, present = 0, linked = false, opened = 0, opening = 0, playing = 0, ticks = 0, sectionAge = 0, lastForm = -1, event = 0, liftFast = 0.3, liftSlow = 0.3, drummed = 0, groove = 0, suits = 1, ringAge = 9, tightAge = 0, plucked = 0, alone = 0, beatAge = 0, crowd = 0;
+      let open = 0;
       let plume = Math.floor(Math.random() * FEATHERS.length), before = plume, blend = 1, plumeAge = 0, liftSeen = 0.3;
       const feel = [0.5, 0.45, 0.4], notes = new Float32Array(12);
       const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
@@ -602,6 +645,7 @@
         // the passage
         const full = clamp01(0.62 * ba.lift + 0.38 * ba.level) * on;
         wide += (smooth(clamp01((full - 0.30) / 0.42)) - wide) * ease(dt, 1.4);
+        open += (on * clamp01(0.10 + 0.75 * wide + 0.35 * clamp01(want.eye) * wide) * mix(1, 0.35, want.tight) - open) * ease(dt, 1.1);
         rest += (mix(0.17, 0.30, wide) * mix(1, 0.40, want.tight) - rest) * ease(dt, 0.3);
         want.low = still > 2.4 ? 1 : 0;
         want.pace = want.low ? 9 : mix(13, 23, wide);
@@ -735,13 +779,15 @@
           const ink = A.map((v, i) => mix(v, B[i], b));
           gl.bindTexture(gl.TEXTURE_2D, pathTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, PATH, STREAMS, gl.RGBA, gl.FLOAT, pathData);
           gl.bindTexture(gl.TEXTURE_2D, heardTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, HEARD, ROWS, gl.RED, gl.FLOAT, heard);
+          gl.bindTexture(gl.TEXTURE_2D, coatTex);
+          [before, plume].forEach((p, row) => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, SHEEN, 1, gl.RGBA, gl.FLOAT, FEATHERS[p].sheen));
           const view = p => p.use().v3('uRight', ...R).v3('uUp', ...U).v3('uFwd', ...F).f('uAspect', aspect).f('uZoom', zoom.x).f('uTime', now);
           gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
           const flock = (target, flip, count, gain) => {
             target.clear(0, 0, 0, 0);
             gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo); gl.viewport(0, 0, target.w, target.h);
-            view(pBird).tex('uPath', pathTex, 0).tex('uHeard', heardTex, 1).v3('uEye', ...cam).f('uPx', target.h).f('uRadius', size.x).f('uTurn', turn)
-              .f('uLoose', mix(1, 0.55, Math.max(tight.x, crisp.x))).f('uCrisp', clamp01(crisp.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.15).f('uHush', 0.55 * Math.min(1, hush)).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
+            view(pBird).tex('uPath', pathTex, 0).tex('uHeard', heardTex, 1).tex('uCoat', coatTex, 2).f('uOpen', open).f('uMoult', blend).v3('uEye', ...cam).f('uPx', target.h).f('uRadius', size.x).f('uTurn', turn)
+              .f('uLoose', mix(1, 0.55, Math.max(tight.x, crisp.x))).f('uCrisp', clamp01(crisp.x)).f('uRest', rest).f('uSwell', swell).f('uSpark', spark).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.3).f('uHush', 0.55 * Math.min(1, hush)).f('uNote', mix(0.75, 1.15, alone)).f('uLane', mix(0.36, 2.4, alone * (1 - crowd)));
             gl.uniform3fv(gl.getUniformLocation(pBird.handle, 'uInk'), ink.subarray(0, 18));
             pBird.bind();
             gl.bindVertexArray(vao);
@@ -755,11 +801,11 @@
           const ringData = new Float32Array(RINGS * 4);
           rings.forEach((w, i) => ringData.set([w.x, w.z, w.r, w.power], i * 4));
           view(pShow).tex('uSrc', main.tex, 0).tex('uMirror', mirror.tex, 1).tex('uBloom', bloom.tex, 2).tex('uHalo', halo.tex, 3)
-            .v3('uAir', ink[18], ink[19], ink[20]).v3('uFlock', ...mid).v3('uLit', ink[3], ink[4], ink[5]).v3('uCast', ...[0, 1, 2].map(c => 0.6 * (flare[0] * ink[9 + c] + flare[1] * ink[12 + c]))).f4v('uRings', ringData).v2('uRes', glc.width, glc.height).v3('uEye', ...cam).f('uGlow', clamp01(0.4 * wide + 0.5 * hits.beat));
+            .v3('uAir', ink[18], ink[19], ink[20]).v3('uSky', ink[21], ink[22], ink[23]).f('uOpen', open).v3('uFlock', ...mid).v3('uLit', ink[3], ink[4], ink[5]).v3('uCast', ...[0, 1, 2].map(c => 0.6 * (flare[0] * ink[9 + c] + flare[1] * ink[12 + c]))).f4v('uRings', ringData).v2('uRes', glc.width, glc.height).v3('uEye', ...cam).f('uGlow', clamp01(0.4 * wide + 0.5 * hits.beat));
           glc.draw(pShow, out);
         },
         dispose() {
-          gl.deleteVertexArray(vao); gl.deleteTexture(pathTex); gl.deleteTexture(heardTex);
+          gl.deleteVertexArray(vao); gl.deleteTexture(pathTex); gl.deleteTexture(heardTex); gl.deleteTexture(coatTex);
           if (main) { main.dispose(); mirror.dispose(); }
           bloom.dispose(); halo.dispose(); pBird.dispose(); pShow.dispose();
         },
