@@ -5,9 +5,11 @@
  *
  *   THE QUICK LAYER is the throwing. Every star in it is a projectile of its own, with its
  *   own speed and height: it flies out of the heart along the spiral, and lands.
- *     KICK    two clusters, on opposite sides, low over the disc
- *     SNARE   two more, between those, flung up in an arc
- *     NOTES   single lights, each on the line that belongs to it
+ *     KICK    fans of stars, low over the disc: two in a plain passage, up to four in a full
+ *             one, and never thrown the same way twice running
+ *     SNARE   as many again, between those, flung up in an arc
+ *     NOTES   single lights, each on the line that belongs to it. When there is nothing but
+ *             treble, a riff or an intro, they lead: they are thrown high, and play the jet
  *   THE SLOW LAYER is what they leave along their way. Beat upon beat grows an arm, a
  *     melody spins threads between the arms, and a steady sound fills the disc with haze. How
  *     far things fly is the energy of the song, so a hush only feeds the middle. It fades
@@ -21,9 +23,11 @@
  *     with the melody, so the last few words stand written in the sky.
  *
  *   The disc has the cool colours, the heart and its voice the warm ones.
- *   The VIEW follows the song and never a single sound: low and near in a verse, high in a
- *   full passage. HOLDING BACK draws the arms in a little, like a breath; THE DROP lets it
- *   go. Every so often it draws back to show the whole galaxy as the song has made it.
+ *   THE CAMERA flies, in long moves that never cut: skimming an arm, diving past the core,
+ *   under the jet looking up, out along the rim, high over it all. The passage decides which
+ *   ones and how fast, and a new move sets off on a beat. HOLDING BACK draws the arms in a
+ *   little, like a breath; THE DROP lets it go, and you ride out on it. Every so often it
+ *   draws right back to show the whole galaxy as the song has made it.
  *
  * It never needs to know where a song ends: the next one builds over what is left of this
  * one. Skips, pauses and mixes just work.
@@ -36,7 +40,7 @@
   'use strict';
   const M = window.ORPHIC;
   const DISC = 640000, CORE = 56000, RIBBON = 64000; // stars: they are always there, and mostly dark
-  const THROWN = 32, EACH = 1500;              // throws under way, and stars in each
+  const THROWN = 48, EACH = 1500;              // throws under way, and stars in each
   const WAVES = 6;                             // rings under way
   const MAPW = 768, MAPH = 256;
   const COLS = 256, RATE = 60, ROWS = 3;       // the last seconds of sound: bass, tune, voice
@@ -162,7 +166,7 @@
       float tune = 0.4 * heard(1.0, late) + 0.3 * (heard(1.0, late + 0.06) + heard(1.0, max(late - 0.06, 0.0)));
       float a = g.x * 6.28318, w = sqrt(-2.0 * log(max(h.y, 1e-3))) * 0.5; // a dense core in a thin sheath
       float wide = 0.005 + 0.036 * z + 0.026 * sung * smoothstep(0.0, 0.2, z), turn = z * 16.0 - uTime * 5.0;
-      vec3 p = vec3((tune - 0.42) * 0.62 * smoothstep(0.02, 0.50, z) + cos(a + turn) * w * wide, sin(a + turn) * w * wide, z);
+      vec3 p = vec3(normalize(uRight.xy) * (tune - 0.42) * 0.62 * smoothstep(0.02, 0.50, z) + vec2(cos(a + turn), sin(a + turn)) * w * wide, z);
       float below = id % 4 == 0 ? 1.0 : 0.0;     // from inside, the disc hides that one
       p.z *= 1.0 - 2.0 * below;
       float knot = sung * sung * (0.45 + 0.55 * smoothstep(0.9, 0.0, w));
@@ -191,6 +195,7 @@
     a += clamp(dot(m1.xyz - m0.xyz, vec3(0.42, 0.42, 0.12)), -0.13, 0.13); // (threads stay loose)
     vec4 m = matter(a, r);
     float dense = m.x + m.y + m.z;
+    dense *= smoothstep(0.02, 0.85, dense);
     float home = r, th = a + uWind * r;
     r *= breath();
     vec2 p = vec2(cos(th), sin(th)) * r;
@@ -202,7 +207,7 @@
     float thrown = g.x > 0.74 ? ring.z * g.y * g.y * smoothstep(0.08, 0.34, r) * min(1.0, here * 1.5) : 0.0;
     z += thrown * 0.20;
     float crest = clamp((bass(r) - 0.32) * 1.7, 0.0, 1.0), ember = 1.0 + 0.45 * sin(uTime * (0.7 + 1.6 * g.y) + h.y * 40.0) * uCalm;
-    float lit = 0.022 + 0.045 * uCalm * (0.4 + 0.6 * exp(-home * 2.5)) * ember + here * (0.13 + 0.50 * alight(home)) * ember + 0.30 * m.w + here * (0.55 * crest * crest + 1.7 * ring.x) + 0.16 * ring.x + 2.0 * thrown;
+    float lit = 0.022 + 0.045 * uCalm * (0.4 + 0.6 * exp(-home * 2.5)) * ember + here * (0.18 + 0.66 * alight(home)) * ember + 0.30 * m.w + here * (0.55 * crest * crest + 1.7 * ring.x) + 0.16 * ring.x + 2.0 * thrown;
     lit *= mix(1.0, mix(0.50, 1.0, smoothstep(1.55, 0.65, dot(vec3(p, z) - uEye, uAhead))), inside); // the far side is seen edge on, and piles up
     float open = clear(q, home), pink = cradle(q, dense);
     lit *= mix(0.30, 1.0, open) * (0.60 + 0.80 * g.y * g.y);
@@ -227,7 +232,7 @@
   out vec3 vCol; out vec2 vAt;
   vec3 place(float u, vec2 h, vec2 g, vec4 run, vec4 more, float far, float high) {
     float v = clamp(u, 0.0, 1.0), r = 0.03 + (far - 0.03) * (1.0 - (1.0 - v) * (1.0 - v)); // quick away, and slowing
-    float wide = run.w > 1.5 ? 0.045 : 0.22, th = run.x + (h.x + g.y - 1.0) * wide * (0.35 + 0.65 * v) + uWind * r;
+    float wide = run.w > 1.5 ? 0.028 : 0.22, th = run.x + (h.x + g.y - 1.0) * wide * (0.35 + 0.65 * v) + uWind * r;
     vec2 p = vec2(cos(th), sin(th)) * r * breath();
     p += silk(p, g, r) * v * v;                 // where it lands is where the matter lies
     vec2 q = p; p = turned(p); r = length(p);
@@ -241,11 +246,12 @@
     vec2 h = hash22(vec2(float(id), float(gl_InstanceID)) + 0.5), g = hash22(vec2(float(id) * 1.7, float(gl_InstanceID) + 9.0)), e = hash22(vec2(float(id) * 2.3 + 5.0, float(gl_InstanceID)));
     bool note = run.w > 1.5, snare = run.w > 0.5 && !note;
     if (note && id > 110) return;               // a note is a small thing
-    float took = more.w * (note ? 0.96 + 0.10 * e.x : 0.65 + 0.70 * e.x), u = (more.z - (note ? 0.030 : 0.07) * h.y) / took;
+    float took = more.w * (note ? 0.96 + 0.10 * e.x : 0.65 + 0.70 * e.x), u = (more.z - (note ? 0.075 : 0.07) * h.y * h.y) / took;
     if (u < 0.0 || u > 1.25) return;
-    float far = more.x * (note ? 0.94 + 0.10 * g.x : 0.28 + 0.72 * sqrt(g.x));
-    float high = far * (note ? 0.05 : snare ? 0.07 + 0.20 * e.y * e.y : 0.02 + 0.16 * e.y * e.y);
-    vec4 a = seen(place(u, h, g, run, more, far, high)), b = seen(place(u - (note ? 0.018 : 0.038) / took, h, g, run, more, far, high));
+    float far = more.x * (note ? 0.97 + 0.04 * g.x : 0.28 + 0.72 * sqrt(g.x));
+    float loft = fract(run.w) / 0.45;
+    float high = far * (note ? 0.05 + 0.50 * loft * (0.94 + 0.10 * e.y) : snare ? 0.07 + (0.20 + 0.30 * loft) * e.y * e.y : 0.02 + (0.16 + 0.42 * loft) * e.y * e.y);
+    vec4 a = seen(place(u, h, g, run, more, far, high)), b = seen(place(u - (note ? 0.018 + 0.030 * loft : 0.038) / took, h, g, run, more, far, high));
     if (a.w < 0.03 || b.w < 0.03) return;
     vec2 pa = a.xy / a.w * vec2(uAspect, 1.0), pb = b.xy / b.w * vec2(uAspect, 1.0), dir = pa - pb;
     dir = length(dir) > 1e-5 ? normalize(dir) : vec2(1.0, 0.0);
@@ -257,7 +263,7 @@
     float r = 0.03 + far * clamp(u, 0.0, 1.0);
     vec3 col = mix(cool(uKey + 0.16 * r + (snare ? 0.20 : -0.06)), vec3(0.95, 0.98, 1.0), (note ? 0.85 : 0.50) * (1.0 - 0.6 * min(u, 1.0)));
     col = mix(vec3(1.0, 0.86, 0.62), col, smoothstep(0.03, 0.22, r));   // it leaves the heart still hot
-    float lit = run.z * (note ? 1.7 : 1.35) * smoothstep(0.0, 0.05, u) * (1.0 - smoothstep(0.92, 1.25, u)); // and goes out as it sinks in
+    float lit = run.z * mix(0.22, 1.0, smoothstep(0.03, 0.20, r)) * (note ? 1.7 + 1.6 * loft : 1.35) * smoothstep(0.0, 0.05, u) * (1.0 - smoothstep(0.92, 1.25, u)); // and goes out as it sinks in
     vCol = col * lit * (0.5 + 0.9 * e.x) / clamp(length(pa - pb) / (size * 5.0), 1.0, 2.6) * smoothstep(0.03, 0.10, a.w);
   }`;
   const STREAK_FRAG = `#version 300 es
@@ -279,7 +285,7 @@
     vec2 at = vec2(vUV.x, clamp(vUV.y - uDt * 0.0035, 0.003, 0.997)); // it all moves slowly outwards
     vec4 m = texture(uOld, at), side = texture(uOld, at + vec2(px.x, 0.0)) + texture(uOld, at - vec2(px.x, 0.0));
     m.xy = mix(m.xy, side.xy * 0.5, min(0.5, uDt * 1.1));            // an old arm is a broad one
-    m.xyz *= exp(-uDt / vec3(40.0, 36.0, 20.0));
+    m.xyz *= exp(-uDt / vec3(26.0, 24.0, 15.0));
     m.w *= exp(-uDt / 0.55);
     vec4 add = vec4(0.0);
     for (int i = 0; i < ${THROWN}; i++) {
@@ -289,9 +295,9 @@
       if (abs(d) > 0.10) continue;
       float off = abs(a - mod(run.x, 6.28318)); off = min(off, 6.28318 - off);
       bool note = run.w > 1.5;
-      float wide = note ? 0.060 + 0.11 * r : 0.15 + 0.07 * r;
+      float wide = note ? 0.060 + 0.11 * r : 0.12 + 0.05 * r;
       float lay = run.z * exp(-off * off / (wide * wide)) * exp(-d * d * 900.0) * uDt * more.y * 17.0 * smoothstep(1.0, 0.75, run.y / more.x * 0.98);
-      if (note) add.z += lay * 0.24; else if (run.w > 0.5) add.y += lay * 0.17; else add.x += lay * 0.20;
+      if (note) add.z += lay * 0.24; else if (run.w > 0.5) add.y += lay * 0.15; else add.x += lay * 0.19;
       add.w += lay * (note ? 0.45 : 0.30);
     }
     // haze: a steady sound fills the disc unevenly, in drifts
@@ -321,8 +327,8 @@
              + (matter(th - 0.14, rr) + matter(th + 0.14, rr)) * 0.12;
       float dense = m.x + m.y + m.z, puff = fbm(bent * 5.2 + uDrift * 0.6 + 2.0), curl = fbm(bent * 11.0 + puff * 2.2);
       float cloud = 0.30 + 0.95 * smoothstep(0.28, 0.78, puff * 0.6 + curl * 0.5), open = clear(bent, rr), pink = cradle(bent, dense);
-      float body = dense * smoothstep(0.02, 0.75, dense) * cloud, edge = smoothstep(1.25, 0.60, r) * close, crest = clamp((bass(r) - 0.32) * 1.7, 0.0, 1.0);
-      float strong = 0.070 + 0.20 * alight(r) + 0.24 * crest * crest + 0.62 * rings(r).x;
+      float body = dense * smoothstep(0.05, 0.95, dense) * cloud, edge = smoothstep(1.25, 0.60, r) * close, crest = clamp((bass(r) - 0.32) * 1.7, 0.0, 1.0);
+      float strong = 0.095 + 0.27 * alight(r) + 0.24 * crest * crest + 0.62 * rings(r).x;
       vec3 sea = cool(uKey + 0.12 * r + (0.16 * m.y - 0.05 * m.x) / (dense + 0.05), body * 0.62 + 0.30 * rings(r).x);
       sea = warmed(sea, r, uMass);
       sea = mix(sea, vec3(0.42, 0.22, 0.80), 0.45 * smoothstep(0.55, 1.1, r));
@@ -336,11 +342,11 @@
     float along = (uEye.z - dot(uEye, ray) * ray.z) / max(1.0 - ray.z * ray.z, 1e-3), bow = 0.0;
     for (int i = 0; i < 2; i++) { // (the jet is bent, so look twice)
       bow = (0.5 * (heard(1.0, along / 0.72) + heard(1.0, along / 0.72 + 0.06)) - 0.42) * 0.62 * smoothstep(0.02, 0.50, along);
-      vec3 o = uEye - vec3(bow, 0.0, 0.0);
+      vec3 o = uEye - vec3(normalize(uRight.xy) * bow, 0.0);
       along = (o.z - dot(o, ray) * ray.z) / max(1.0 - ray.z * ray.z, 1e-3);
     }
     if (along > 0.0 && along < 1.25) {
-      vec3 o = uEye - vec3(bow, 0.0, along), gap = o - ray * dot(o, ray);
+      vec3 o = uEye - vec3(normalize(uRight.xy) * bow, along), gap = o - ray * dot(o, ray);
       float sung = heard(2.0, along / 0.72), wide = 0.012 + 0.050 * along;
       float d2 = dot(gap, gap) / (wide * wide);
       col += (mix(warm(uKey), vec3(1.0, 0.95, 0.88), exp(-d2 * 3.0)) * (0.34 * exp(-d2 * 2.2) + 0.075 * exp(-sqrt(d2) * 0.9))) * sung * sung * smoothstep(1.25, 0.6, along);
@@ -424,15 +430,27 @@
       let still = 0, clock = 0, now = 0;        // the song's own clock stops in silence
       let spin = 0, wind = 4.2, drift = 0, key = 0.6, seaKey = 0.6, tune = 0.5, sung = 0, bass = 0, haze = 0;
       let kicks = 0, snares = 0, heart = 0.3, level = 0, energy = 0, above = 0, mass = 0.35, orbit = 0, fat = 0.7;
+      let lead = 0, arms = 2, folds = 0, wander = 0, spark = 0;
       let grown = 0, lift = 0.3, tight = 0, reachOut = 0.2, calm = 1, pulse = 0;
 
       /** Throw a cluster out along the spiral. How far it gets is the energy of the song. */
-      function fling(angle, kind, power, speed) {
-        if (thrown.length === THROWN) thrown.splice(Math.max(0, thrown.findIndex(t => t.kind === NOTE)), 1); // a note gives way first
-        const reach = Math.min(1.12, 0.20 + 0.26 * power + 0.72 * reachOut);
+      function fling(angle, kind, power, speed, loft = 0, late = 0) {
+        if (thrown.length === THROWN) thrown.splice(Math.max(0, thrown.findIndex(t => t.kind >= NOTE)), 1); // a note gives way first
+        const builds = kind >= NOTE ? 1 : late < 0 ? 0.12 : 1;
+        const reach = Math.min(1.12, 0.20 + 0.26 * power + 0.72 * Math.max(reachOut, 0.75 * lead * (kind === NOTE)));
         // (they are away at once, and take a second or so to come down)
-        const takes = (0.45 + 0.75 * reach) / speed;
-        thrown.push({ angle, r: 0.035, kind, power, reach, takes, age: 0, now: 0 });
+        const takes = (0.45 + 0.75 * reach) / speed * (1 + 0.35 * loft);
+        thrown.push({ angle, r: 0.03, kind: kind + 0.449 * loft, power, reach, takes, builds, age: -Math.max(0, late), now: 0 });
+      }
+      /** `n` fans round the heart. How they leave it changes from one hit to the next. */
+      function fans(n, at, kind, power, speed, way) {
+        const each = power * Math.pow(2 / n, 0.45);
+        for (let i = 0; i < n; i++) {
+          const a = at + i / n * 2 * Math.PI + bell() * 0.08;
+          if (way === 1) fling(a, kind, each, speed, 0.1, i * 0.045);                       // one after another, a pinwheel
+          else if (way === 2) fling(a, kind, i ? 0.7 * each : 1.15 * each, speed * (i ? 1 : 0.85), i ? 0 : 1); // one of them soars
+          else fling(a, kind, each * (0.85 + 0.3 * Math.random()), speed * (0.9 + 0.25 * Math.random()), way === 3 ? 0.6 : 0, way === 3 ? -1 : 0);
+        }
       }
       function launch(power, spray, speed) {
         if (waves.length === WAVES) waves.shift();
@@ -441,7 +459,7 @@
 
       /** Where the tune is, 0 low .. 1 high: the strongest peak between 180 Hz and 1.4 kHz. */
       function melody(dt, ba) {
-        const lo = 146, hi = 313;
+        const lo = Math.round(mix(146, 235, lead)), hi = Math.round(mix(313, 392, lead)); // (higher up when the treble leads)
         let sum = 0, at = 0, best = 0;
         for (let c = lo; c < hi; c++) best = Math.max(best, ba.white[c]);
         if (best < 150) return;
@@ -449,7 +467,7 @@
           const w = Math.pow(Math.max(0, ba.white[c] - 128) / (best - 128), 5);
           sum += w; at += w * c;
         }
-        tune += ((at / sum - lo) / (hi - lo) - tune) * ease(dt, 0.15);
+        tune += ((at / sum - lo) / (hi - lo) - tune) * ease(dt, mix(0.15, 0.07, lead));
       }
 
       function listen(dt, ba) {
@@ -457,40 +475,53 @@
         const mid = (ba.energy[3] + ba.energy[4] + ba.energy[5]) / 3; // how much there is where voices live
         // Where on the disc things land is up to the music too: brighter sounds land further
         // round, and no two hits quite alike, so an arm is as wide and ragged as the playing
-        const lean = (ba.bright - 0.45) * 0.9;
+        const lean = (ba.bright - 0.45) * 0.5 + wander;
+        wander += dt * 0.012 * energy;          // over a minute the arms move round
+        // how many arms there are belongs to the passage: two when it is plain, five when it is full
+        folds += dt;
+        const wants = 2 + Math.round(2 * clamp01((reachOut - 0.60) / 0.60));
+        if (wants !== arms && folds > 12 && beat.hit > 0.4) { arms += Math.sign(wants - arms); folds = 0; }
         if (ba.lowTransient >= 0.4) {
-          const p = mix(0.6, 1, beat.hit) * ba.lowTransient, a = lean + bell() * 0.10 + (kicks++ % 4 === 3 ? 0.30 : 0);
-          fling(a, KICK, p, 0.95); fling(a + Math.PI, KICK, p, 0.95);
+          const p = mix(0.6, 1, beat.hit) * ba.lowTransient, way = kicks++ % 4;
+          fans(arms, lean + bell() * 0.10 + (way === 3 ? Math.PI / arms : 0), KICK, p, 0.95, way);
           launch(0.75 * p, 0, 1.15);
-        } else if (beat.nudge) { const a = lean + bell() * 0.2; fling(a + (kicks % 2) * Math.PI, KICK, 0.35, 0.8); launch(0.22, 0, 1.05); }
+        } else if (beat.nudge) { fling(lean + bell() * 0.2 + (kicks % arms) / arms * 2 * Math.PI, KICK, 0.35, 0.8); launch(0.22, 0, 1.05); }
         if (ba.snareTransient) {
-          const p = ba.snareTransient, a = QUARTER + lean + bell() * 0.12 + (snares++ % 4 === 3 ? 0.26 : 0);
-          fling(a, SNARE, p, 1.15); fling(a + Math.PI, SNARE, p, 1.15);
+          const p = ba.snareTransient, way = [3, 0, 3, 2][snares++ % 4];
+          fans(arms, Math.PI / arms * 0.95 + lean + bell() * 0.12, SNARE, p, 1.15, way);
           launch(0.85 * p, 1, 1.45);
         }
+        // Does the treble lead? Pitched, and with little underneath: a riff on its own before a
+        // drop, a synth intro. (Not hi-hats, which have no pitch)
+        const top = Math.max(ba.energy[4], ba.energy[5], ba.energy[6], ba.energy[7]), under = (ba.energy[0] + ba.energy[1] + ba.energy[2]) / 3;
+        const sings = Math.max(ba.tonal[4], ba.tonal[5], ba.tonal[6], ba.tonal[7]);
+        const leads = clamp01((top - 0.6 * under - 0.03) / 0.08) * clamp01((sings - 0.35) / 0.25) * on;
+        lead += (leads - lead) * ease(dt, leads > lead ? 0.35 : 0.8);
         // notes: only the clearest one or two of a moment, so that each can be followed
         // (they must be pitched, which drums are not, and sound above the bass, which has its swell)
         const tonal = clamp01(((ba.tonal[2] + ba.tonal[3] + ba.tonal[4] + ba.tonal[5]) / 4 - 0.09) / 0.12) * clamp01((mid - 0.22) / 0.16);
-        const struck = Math.max(ba.onset[3], ba.onset[4], ba.onset[5]);
+        const struck = Math.max(ba.onset[3], ba.onset[4], ba.onset[5], lead * Math.max(ba.onset[6], ba.onset[7])), pitched = Math.max(tonal, lead);
         above = Math.max(above * Math.exp(-dt / 0.05), struck);
         let first = -1, second = -1;
         for (let k = 0; k < 12; k++) {
           since[k] += dt;
           const hit = Math.max(ba.noteOnset[k], struck > 0.35 ? 0.8 * struck * Math.pow(ba.chroma[k], 3) : 0);
-          if (hit * tonal * clamp01(above * 6) < 0.16 || since[k] < 0.09) continue;
+          if (hit * pitched * Math.max(clamp01(above * 6), lead) < 0.16 || since[k] < 0.09) continue;
           if (first < 0 || ba.chroma[k] > ba.chroma[first]) { second = first; first = k; }
           else if (second < 0 || ba.chroma[k] > ba.chroma[second]) second = k;
         }
         for (const k of [first, second]) if (k >= 0) { // a fifth apart, so the notes of a chord run side by side
           since[k] = 0;
-          fling((k * 7 % 12) / 12 * 2 * Math.PI + 0.26 + bell() * 0.13, NOTE, k === first ? 0.9 : 0.55, 0.72);
+          fling((k * 7 % 12) / 12 * 2 * Math.PI + 0.26 + wander + bell() * 0.13, NOTE, k === first ? 0.9 : 0.55, 0.72 + 0.2 * lead, lead * (0.45 + 0.55 * tune));
+          if (lead > 0.4 && k === first) { launch(0.30 * lead, 0, 0.9); spark = 1; }
         }
         // a held chord goes on feeding its threads, unseen but for what it leaves
-        haze = on * (0.25 + 0.75 * ba.level) * (0.016 + 0.075 * tonal * ba.tone + 0.022 * ba.mid) * (1 + 1.6 * calm);
+        haze = on * (0.25 + 0.75 * ba.level) * (0.016 + 0.075 * pitched * ba.tone + 0.022 * ba.mid) * (1 + 1.6 * calm);
         // the voice: what is sung is tonal, where drums and most of a bass are not
         const pure = clamp01(((ba.tonal[3] + ba.tonal[4] + ba.tonal[5]) / 3 - 0.13) / 0.12) * clamp01((mid - 0.25) / 0.13);
         const voice = clamp01(((ba.env[3] + ba.env[4] + ba.env[5]) / 3 - 0.32) / 0.34) * pure * clamp01(ba.level * 1.6) * on;
-        sung += (voice - sung) * ease(dt, voice > sung ? 0.05 : 0.14);
+        const riff = lead * clamp01((Math.max(ba.env[4], ba.env[5], ba.env[6]) - 0.25) / 0.35);
+        sung += (Math.max(voice, 0.85 * riff) - sung) * ease(dt, Math.max(voice, riff) > sung ? 0.05 : 0.14);
         bass += (ba.low * on - bass) * ease(dt, ba.low > bass ? 0.09 : 0.22);
         if (tension.drop) {
           for (let i = 0; i < 10; i++) fling(i / 10 * 2 * Math.PI + bell() * 0.1, i % 2 ? SNARE : KICK, 1, 1.05 + 0.25 * Math.random());
@@ -508,10 +539,40 @@
         for (let r = 0; r < ROWS; r++) sound[r * COLS + (col + 1) % COLS] = row[r];
       }
 
-      const cam = { r: heavy(0.17), h: heavy(0.075), out: heavy(0), ground: heavy(0), turn: heavy(0.05), aside: heavy(0.28), bank: heavy(0), zoom: heavy(1.35) };
+      // THE SHOTS. r, h: how far from the heart and how high; to: where it looks, as an angle
+      // ahead of itself, a distance out and a height; go: how fast it flies round, against the
+      // turning of the disc, so that the stars come to meet it; dr, dh: how it drifts
+      const SHOTS = {
+        wide:  { r: 0.86, h: 0.330, to: [0.0, 0.10, 0.05], zoom: 1.24, go: 0.07, dr: -0.010, dh: 0 },
+        skim:  { r: 0.66, h: 0.085, to: [0.85, 0.34, 0.05], zoom: 1.08, go: 0.30, dr: -0.012, dh: 0 },
+        dive:  { r: 0.36, h: 0.085, to: [0.40, 0.05, 0.08], zoom: 1.12, go: 0.24, dr: -0.008, dh: 0 },
+        under: { r: 0.25, h: 0.060, to: [0.0, 0.0, 0.200], zoom: 1.00, go: 0.17, dr: 0.004, dh: 0 },
+        rim:   { r: 1.06, h: 0.085, to: [0.0, 0.0, 0.075], zoom: 1.42, go: 0.09, dr: -0.022, dh: 0.002 },
+        crane: { r: 1.00, h: 0.520, to: [0.0, 0.0, 0.00], zoom: 1.22, go: 0.12, dr: -0.018, dh: 0.010 },
+        swoop: { r: 0.62, h: 0.240, to: [0.60, 0.16, 0.02], zoom: 1.12, go: 0.27, dr: 0.030, dh: -0.010 },
+        burst: { r: 1.02, h: 0.330, to: [0.0, 0.0, 0.04], zoom: 1.04, go: 0.16, dr: -0.015, dh: 0 },
+      };
+      const cam = { r: heavy(0.24), h: heavy(0.085), a: heavy(0.4), lr: heavy(0.05), lz: heavy(0.08), go: heavy(0.1), out: heavy(0), ground: heavy(0), turn: heavy(0.05), bank: heavy(0), zoom: heavy(1.2) };
+      let shot = 'dive', shotAge = 0, lastShots = ['dive'], liftThen = 0.5, around = -Math.PI / 2;
       let eye = [0, -1, 1], ahead = [0, 1, 0], right = [1, 0, 0], up = [0, 0, 1];
       let out = 0, zoom = 1.35, floor = 0, fall = 0, fallV = 0, seen = 0, glimpse = 0, full = 0;
       const hillAt = (x, y) => HILLS.reduce((z, h) => z + h[0] * Math.sin(x * h[1] + y * h[2] + h[3]), 0);
+
+      /** What the passage calls for next, and never one of the last two. */
+      function direct(dt, ba) {
+        shotAge += dt;
+        const high = smooth(clamp01((lift - 0.50) / 0.40)), change = Math.abs(lift - liftThen) > 0.28;
+        const close = SHOTS[shot].h < 0.12 ? 0.75 : 1;             // (the close ones are intense, so they are shorter)
+        const least = tension.drop ? 0 : change ? 3 : mix(8, 5.5, high) * close, most = mix(12, 9, high) * close;
+        if (!tension.drop && shotAge < least) return;
+        if (!tension.drop && hits.now.hit < 0.4 && !(lead > 0.5 && spark === 1) && shotAge < most) return; // it sets off on a beat
+        const near = SHOTS[shot].h < 0.12;                         // close, then wide, then close: energy, then what it is
+        const choice = tension.drop ? ['burst'] : near ? (high > 0.55 ? ['crane', 'swoop', 'wide', 'burst'] : ['wide', 'crane', 'swoop'])
+          : lead > 0.5 ? ['under', 'dive', 'skim'] : high > 0.55 ? ['skim', 'dive', 'skim', 'under'] : calm > 0.6 ? ['dive', 'rim', 'under'] : ['skim', 'dive', 'rim', 'under'];
+        const fresh = choice.filter(s => !lastShots.includes(s));
+        shot = fresh.length ? fresh[Math.floor(Math.random() * fresh.length)] : choice[0];
+        lastShots = [shot, lastShots[0]]; shotAge = 0; liftThen = lift;
+      }
 
       function look(dt, ba) {
         // looking back: when it falls quiet, after a big passage, or failing that in some
@@ -523,27 +584,30 @@
         out = clamp01(cam.out.go(back ? 1 : 0, back ? 3.6 : 3.0, dt));
 
         // gravity, and the burst that ends it
-        const pull = smooth(clamp01((tight - 0.30) / 0.45)) * (1 - clamp01((still - 1.3) / 1.0));
+        const pull = (1 - 0.6 * lead) * smooth(clamp01((tight - 0.30) / 0.45)) * (1 - clamp01((still - 1.3) / 1.0));
         if (tension.drop) fallV = -9 * tension.drop;
         const w = pull > fall ? 1.3 : 4.2;
         fallV += ((pull - fall) * w * w - 2 * 0.55 * w * fallV) * dt;
         fall = Math.max(-0.6, Math.min(1, fall + fallV * dt));
 
-        // low among the stars; higher and further out as the passage fills
-        const high = smooth(clamp01((lift - 0.50) / 0.42)) * (1 - tight);
-        const r = cam.r.go(mix(0.34, mix(mix(0.62, 0.50, calm), 0.92, high), smooth(grown)) - 0.10 * Math.min(0, fall), 2.6, dt);
-        const h = cam.h.go(mix(mix(0.145, 0.095, calm), 0.38, high) + 0.10 * Math.max(0, -fall), 2.8, dt);
+        direct(dt, ba);
+        const s = SHOTS[shot], high = smooth(clamp01((lift - 0.50) / 0.42)), quick = mix(3.0, 2.0, high) * (shot === 'burst' && shotAge < 2 ? 0.55 : 1);
+        const small = mix(0.62, 1, smooth(grown)), slow = (1 - 0.65 * tight * (1 - lead)) * (0.55 + 0.75 * energy + 0.30 * high) * (still > 0.3 ? 0.4 : 1);
+        const r = Math.max(0.15, cam.r.go((s.r + s.dr * shotAge) * small - 0.10 * Math.min(0, fall), quick, dt));
+        const h = Math.max(0.03, cam.h.go((s.h + s.dh * shotAge) * mix(0.8, 1, small) + 0.08 * Math.max(0, -fall), quick, dt));
+        around = (around - dt * cam.go.go(s.go * slow, 1.6, dt)) % (2 * Math.PI);
+        const cx = Math.cos(around), cy = Math.sin(around);
         const c = Math.cos(-spin), sn = Math.sin(-spin), low = sound[(col - Math.round(Math.min(4, r / 0.42) * RATE) + COLS * 4) % COLS];
-        floor = hillAt(sn * r, -c * r) + (low - 0.30) * 0.115;   // the swell under you, right now
+        floor = hillAt((c * cx - sn * cy) * r, (sn * cx + c * cy) * r) + (low - 0.30) * 0.115; // the swell under you, right now
         const ground = cam.ground.go(floor * 0.85, 0.55, dt);
-        const aside = cam.aside.go(mix(0.20, 0.12, high) + 0.08 * Math.sin(clock * 0.11), 3, dt);
-        const bank = cam.bank.go(0.05 * Math.sin(clock * 0.17) + 0.5 * (cam.turn.x - 0.10), 1.6, dt);
-        zoom = mix(cam.zoom.go(mix(1.30, 1.18, high), 3, dt), 1.75, smooth(out));
+        const bank = cam.bank.go(-0.55 * (cam.go.x - 0.06) * (s.to[0] > 0.3 ? 1 : 0.4) + 0.025 * Math.sin(clock * 0.21), 1.4, dt);
+        zoom = mix(cam.zoom.go(s.zoom, quick, dt), 1.75, smooth(out));
 
         const k = smooth(out), far = 1.86, tip = 1.16;
-        const near = [0, -r, h + ground], away = [0.25 * Math.sin(clock * 0.05), -Math.cos(tip) * far, Math.sin(tip) * far];
+        const near = [cx * r, cy * r, h + ground], away = [cx * Math.cos(tip) * far, cy * Math.cos(tip) * far, Math.sin(tip) * far];
         eye = near.map((x, i) => mix(x, away[i], k));
-        const at = [mix(-aside, 0, k), 0, mix(mix(0.125, 0.07, high) + ground * 0.4, 0, k)], v = eye.map((e, i) => at[i] - e), len = Math.hypot(...v);
+        const ta = around - cam.a.go(s.to[0], quick, dt), tr = cam.lr.go(s.to[1], quick, dt), tz = cam.lz.go(s.to[2], quick, dt);
+        const at = [mix(Math.cos(ta) * tr, 0, k), mix(Math.sin(ta) * tr, 0, k), mix(tz + ground * 0.4, 0, k)], v = eye.map((e, i) => at[i] - e), len = Math.hypot(...v);
         ahead = v.map(x => x / len);
         const f = Math.hypot(ahead[0], ahead[1]) || 1e-4;
         const r0 = [ahead[1] / f, -ahead[0] / f, 0], u0 = [r0[1] * ahead[2], -r0[0] * ahead[2], r0[0] * ahead[1] - r0[1] * ahead[0]];
@@ -587,11 +651,12 @@
           tight += (tension.tight - tight) * ease(dt, tension.tight > tight ? 0.6 : 0.3);
           lift += (ba.lift - lift) * ease(dt, 1.5);
           // the energy of the passage: how loud, how full and how busy it is, over some seconds
-          const vigour = clamp01(0.45 * ba.level + 0.35 * ba.lift + 0.20 * ba.busy) * (1 - 0.55 * tension.tight) * run;
+          const vigour = clamp01(0.45 * ba.level + 0.35 * ba.lift + 0.20 * ba.busy) * (1 - 0.55 * tension.tight * (1 - lead)) * run + 0.42 * lead * run;
           const spread = 0.16 + 1.10 * smooth(clamp01((vigour - 0.16) / 0.66));
           reachOut += (spread - reachOut) * ease(dt, spread > reachOut ? 1.8 : 4.5);
           calm += (1 - smooth(clamp01((reachOut - 0.25) / 0.55)) - calm) * ease(dt, 1.0);
-          const beat = 0.24 + 0.35 * level + 1.05 * hits.beat;   // the heart beats, and a ring leaves it
+          const beat = 0.24 + 0.35 * level + 1.05 * hits.beat + 0.55 * spark;
+          spark *= Math.exp(-dt / 0.10);   // the heart beats, and a ring leaves it
           heart += (beat - heart) * ease(dt, beat > heart ? 0.025 : 0.15);
           pulse += (hits.beat - pulse) * ease(dt, hits.beat > pulse ? 0.03 : 0.12);
           drift += dt * (0.02 + 0.03 * energy);
@@ -604,15 +669,15 @@
           for (let i = thrown.length - 1; i >= 0; i--) { // they slow down as they go, and sink in
             const t = thrown[i], was = t.r;
             t.age += dt * run;
-            const v = Math.min(1, t.age / t.takes);
-            t.r = 0.03 + (t.reach - 0.03) * (1 - (1 - v) * (1 - v));
+            const v = clamp01(t.age / t.takes);
+            t.r = t.age < 0 ? 0.03 : 0.03 + (t.reach - 0.03) * (1 - (1 - v) * (1 - v));
             t.now = (t.r - was) / Math.max(dt, 1e-3);
             if (t.age > t.takes * 1.7) thrown.splice(i, 1);
           }
           runData.fill(0); runMore.fill(1);
           thrown.forEach((t, i) => {
-            runData.set([t.angle, t.r, t.power, t.kind], i * 4);
-            runMore.set([t.reach, t.now, t.age, t.takes], i * 4);
+            runData.set([t.angle, t.r, t.age < 0 ? 0 : t.power, t.kind], i * 4);
+            runMore.set([t.reach, t.now * t.builds, t.age, t.takes], i * 4);
           });
           pMap.use().f('uDt', dt * run).f('uHaze', haze).f('uReachOut', reachOut).f('uDrift', drift)
             .f4v('uRun', runData).f4v('uRun2', runMore).tex('uOld', map.read.tex, 0);
