@@ -11,6 +11,7 @@ for n in Q:
 for n,f in (json.load(open(S+'fixes.json')) if os.path.exists(S+'fixes.json') else {}).items():
     g=f.get('unscoredSnares')
     if g and n in MS:MS[n]+=[i*g['every']+g['from'] for i in range(g['count'])]
+QUIET=[n for n in Q if not Q[n]['snares'] and not G[n]['T']]
 EARLY,LATE=5,16;HOP=88/44100
 PRE=[(-40,-20),(-20,-7),(-7,-3),(-3,0)];SETS={'early':(EARLY,PRE+[(0,2),(2,5)]),'late':(LATE,PRE+[(0,3),(3,6),(6,11),(11,16)])}
 def levels(B):
@@ -27,11 +28,12 @@ def nominate(B,L,isT,rise=1.5,floor=.04):
     return out
 near=lambda A,t,lo,hi:any(t>x-lo and t<x+hi for x in A)
 def clips():
-    for d in('Dmash/','Vmash/'):
+    for d in('Dmash/','Vmash/','Wmash/'):
         for f in sorted(glob.glob(S+d+'*.bin')):
             a,b,g=os.path.basename(f)[:-4].split('_')
             if a.startswith('syn') or a=='songB' or b=='songB':continue
-            yield a,b,d[0],np.fromfile(f,np.float32).reshape(-1,8)
+            # N: nothing in it is a drum (guitar clips, songs with their drums taken out)
+            yield a,b,'N' if d=='Dmash/' and (g=='nodrums' or b.startswith('gtr') or b in QUIET) else d[0],np.fromfile(f,np.float32).reshape(-1,8)
     for f in sorted(glob.glob(S+'Smash/*.bin')):
         i=int(os.path.basename(f)[:-4]);SN['syn%d'%(i%16)]=json.load(open(f[:-4]+'.json'));MS['syn%d'%(i%16)]=[]
         yield 'syn%d'%(i%16),'x','S',np.fromfile(f,np.float32).reshape(-1,8)

@@ -68,6 +68,10 @@ Each looked better on the tapped songs and was worse or no better on songs held 
 
 The snare networks are the average of three runs. That is for steadiness: one single run missed every snare that played alone.
 
+The shipped snare model averages two of those (`average.cjs`). One is also trained on drums made warmer and quieter, like an acoustic kit's (`V=W` in `mash.cjs`), and on music with no drums. The other hears neither and stays sharper on bright snares. Trained alone, the first one lost bright snares.
+
+When comparing models on songs they never heard, retrain the old recipe too. Copies made before the latest training data flatter it.
+
 ## Files
 
 | File | Does |
@@ -80,4 +84,5 @@ The snare networks are the average of three runs. That is for steadiness: one si
 | `inst-engine.js` | an older detector, changed to log what it hears. Training reads its band levels |
 | `net.py`, `final2.py`, `kkrob.py` | train the kick networks |
 | `snare.py`, `snfold.py` | train the snare networks |
+| `average.cjs` | averages two snare models into one |
 | `install.py` | writes the networks as JavaScript |
