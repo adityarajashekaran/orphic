@@ -1,4 +1,4 @@
-/* ORPHIC scene — MURMURATION II · black water
+/* ORPHIC scene — MURMURATION · black water
  *
  * A flock at night over still water, lit only by itself. Birds are nearly invisible until
  * they turn; a turn shows the bright side of the wing. (Dunlin really do this: dark backs,
@@ -294,7 +294,7 @@
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
   M.registerScene({
-    name: 'murmuration II · black water',
+    name: 'murmuration · black water',
     modes: ['music', 'ambient'],
     create(glc) {
       const gl = glc.gl;
