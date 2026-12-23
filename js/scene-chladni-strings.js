@@ -200,7 +200,7 @@
   uniform vec3 uEye, uRight, uUp, uAhead;
   uniform float uZoom, uAspect;`;
 
-  const PLATE_FRAG = M.FRAG_HEADER + M.GLSL_LIB + GLSL_PLATE + GLSL_RINGS + GLSL_CAMERA + `
+  const PLATE_FRAG = M.FRAG_HEADER + M.GLSL_LIB + GLSL_PLATE + GLSL_RINGS + GLSL_CAMERA + M.GLSL_PLATE_FLOOR + `
   uniform sampler2D uMemory, uNotes;
   uniform vec4 uWaves[${WAVES}];
   uniform float uLow, uBreath, uTight, uLift, uGlow, uGlowR, uSnare, uLight;
@@ -232,6 +232,7 @@
       vec3 under = tone * tone * swell * mix(0.45, 1.0, side) * (0.03 + 0.18 * live * live * (1.0 - 0.6 * uBeat) + 0.42 * uBeat) * (0.6 + 0.8 * uLift) * (1.0 - 0.45 * uTight);
       vec3 stain = mem * mem * (0.10 + 0.10 * uLift) * (1.0 - 0.35 * uTight);
       col = metal + under + stain;
+      col += floorLight(p, w) * 0.40 * (1.0 - 0.6 * uTight); // mids and highs, from below
       col += now.rgb * 0.45;
       // the sound itself, as a line of light: always this instant, never a memory
       float off = abs(w) / (length(grad) + 0.6);
@@ -256,6 +257,7 @@
   ${GLSL_PLATE}
   ${GLSL_RINGS}
   ${GLSL_CAMERA}
+  ${M.GLSL_PLATE_FLOOR}
   uniform sampler2D uSand, uMemory, uNotes;
   uniform int uDim;
   uniform float uPx, uTime, uBreath, uTight, uLift, uSnare, uAir, uFocus, uBlur, uMirror, uShine, uGlow;
@@ -294,7 +296,7 @@
     lit *= 0.65 + 1.25 * live * (1.0 - 0.5 * uBeat) + (1.4 * uBeat + 1.2 * uSnare) * rest; // a ring shines while it sounds
     if (powder) { // the colour of the notes it lies on, as bright as they are loud
       col = f.gba * f.gba * 1.8;
-      lit = 0.12 + 1.35 * live * live * (1.0 - 0.6 * uBeat) * (0.35 + belly) + 2.8 * uBeat * belly;
+      lit = 0.12 + 1.05 * live * live * (1.0 - 0.6 * uBeat) * (0.35 + belly) + 2.8 * uBeat * belly;
     }
                      // the lines ring
     lit += mem.r * 0.3 + mem.g * 0.3 + mem.b * 0.3;    // home again
@@ -305,8 +307,9 @@
     col = mix(col, vec3(1.0, 0.97, 0.92), min(flare * 1.2, 0.85));
     lit += flare * 7.0;
     col += vec3(1.0, 0.45, 0.12) * uGlow * min(s.z * 2.0, 1.0) * 0.8;
-    col += now.rgb * (powder ? 3.5 : 0.8) / max(lit, 0.4);
+    col += now.rgb * (powder ? 2.0 : 0.8) / max(lit, 0.4);
     float pool = 1.0 - smoothstep(0.75, 1.74, length(s.xy)); // the plate is round
+    col += floorLight(s.xy, f.r + now.a) * (powder ? 0.25 : 0.7) * (1.0 - 0.6 * uTight) / max(lit, 0.5); // the floor lights the sand
     vCol = col * lit * pool * uShine * spread * spread * (uMirror < 0.0 ? 0.22 : 1.0) * smoothstep(0.08, 0.3, d);
   }`;
 
@@ -353,7 +356,7 @@
       const vao = gl.createVertexArray();
       let plate = null, trail = null;
 
-      const hits = M.makeHits({ snare: 0.20, kick: 0.25 }), tension = M.makeTension();
+      const hits = M.makeHits({ snare: 0.20, kick: 0.25 }), tension = M.makeTension(), floor = M.makePlateFloor();
       const amp = new Float32Array(12);
       const packed = new Float32Array(WAVES * 4);
       const waves = []; // { r, was, power }
@@ -471,6 +474,7 @@
           const ba = audio.bands;
           hits.update(dt, ba);
           tension.update(dt, ba, hits.now.hit);
+          floor.update(dt, ba, hits, tension.drop);
           hearHarmony(dt, ba);
           hearNow(dt, ba);
           hearHits(ba);
@@ -504,6 +508,7 @@
           if (!plate) return;
           pPlate.use();
           const dist = camera(pPlate);
+          floor.uniforms(pPlate);
           pPlate.f('uLow', low).f('uBreath', breath).f('uTight', tight).f('uLift', lift).f('uLight', pan)
             .f('uGlow', glow).f('uGlowR', glowR).f('uSnare', hits.snare).f4v('uWaves', packed)
             .tex('uField', field.tex, 0).tex('uMemory', memory.read.tex, 1).tex('uNotes', notes.tex, 2);
@@ -513,6 +518,7 @@
           glc.draw(pFade, trail.write);
 
           pGrain.use(); camera(pGrain);
+          floor.uniforms(pGrain);
           pGrain.i('uDim', DIM).f('uPx', glc.height / 900 * 1.55).f('uTime', t)
             .f('uBreath', breath).f('uTight', tight).f('uLift', lift).f('uSnare', hits.snare).f('uAir', air)
             .f('uFocus', dist).f('uBlur', mix(1.2, 5.0, near)).f('uGlow', glow)
