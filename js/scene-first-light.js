@@ -25,8 +25,8 @@
  *   COLOUR is which light you see it in. A telescope that catches infrared shows a galaxy
  *   in copper, one tuned to hydrogen in crimson, to oxygen in jade. Here the music chooses:
  *   major or minor, bright or dark, calm or driving. When the song turns a corner the new
- *   light rolls out from the heart and repaints the galaxy as it goes. In each of them the
- *   disc is one family and the voice stands against it.
+ *   light rolls out from the heart and repaints the galaxy as it goes. Each has two
+ *   hues for the arms and an accent. The accent is the voice's, and is echoed in the arms.
  *   THE CAMERA flies, in long moves that never cut: skimming an arm, diving past the core,
  *   under the jet looking up, out along the rim, high over it all. The passage decides which
  *   ones and how fast, and a new move sets off on a beat. HOLDING BACK draws the arms in a
@@ -121,7 +121,15 @@
   }
   // clouds where stars are being born, pink, strung along the thickest parts
   float cradle(vec2 q, float dense) { float n = clamp((vnoise(q * 19.0 + 3.0) * 0.62 + vnoise(q * 41.0 + 17.0) * 0.38 - 0.52) / 0.34, 0.0, 1.0); return n * n * smoothstep(0.30, 1.10, dense); }
-  vec3 sings(float z) { return ink(JET, z * 0.9); } // the voice stands against the disc
+  // The voice has a colour of its own, as a real jet does: it is not starlight. It belongs all
+  // the same, because it leaves in the colour of the core, because the clouds in the arms
+  // carry a little of it too, and because it lights the disc around it
+  vec3 sings(float z) {
+    float r = z * 0.9;
+    vec3 c = mix(ink(CORE, r), ink(JET, r), smoothstep(0.02, 0.30, z));
+    return mix(c, ink(PEARL, r), 0.28 * smoothstep(0.45, 1.05, z));
+  }
+  float lamplight(float r) { float s = heard(2.0, r / 0.90); return s * s * exp(-r * 5.0) * (1.0 - 0.6 * uOut); }
   vec4 seen(vec3 p) {
     vec3 v = p - uEye;
     return vec4(dot(v, uRight) * uZoom / uAspect, dot(v, uUp) * uZoom, 0.0, dot(v, uAhead));
@@ -175,7 +183,7 @@
       float below = id % 4 == 0 ? 1.0 : 0.0;     // from inside, the disc hides that one
       p.z *= 1.0 - 2.0 * below;
       float knot = sung * sung * (0.45 + 0.55 * smoothstep(0.9, 0.0, w));
-      put(p, mix(sings(z), vec3(1.0, 0.97, 0.93), 0.40 * exp(-w * w * 4.0)) * knot * 1.35 * (1.0 - below * inside) * smoothstep(1.25, 0.70, z), g.y, step(0.993, g.y));
+      put(p, mix(sings(z), mix(ink(PEARL, z), vec3(1.0), 0.5), 0.36 * exp(-w * w * 4.0)) * knot * 1.70 * (1.0 - below * inside) * smoothstep(1.25, 0.70, z), g.y, step(0.993, g.y));
       return;
     }
 
@@ -219,6 +227,8 @@
     vec3 col = cool(m.y / (m.x + m.y + 0.6 * m.z + 0.04), 0.10 + 0.75 * here + 0.55 * h.y * h.y + 0.5 * ring.x, r);
     col = mix(col, ink(PEARL, r), 0.30 * m.z / (dense + 0.10));
     col = warmed(col, r, uMass);
+    float lent = lamplight(r);                       // the light of whoever is singing
+    col = mix(col, ink(JET, r), 0.60 * lent); lit *= 1.0 + 1.3 * lent;
     col = mix(col, ink(CRADLE, r), min(1.0, pink * 1.6) * step(0.45, g.y));
     lit *= 1.0 + 1.2 * pink;
     col = mix(col, ink(EMBER, r), 0.55 * step(0.90, fract(g.x * 71.0)) * (1.0 - pink)); // here and there an old one
@@ -344,6 +354,7 @@
       vec3 veil = mix(ink(EMBER, r), cool(0.35, 0.34, r), smoothstep(0.03, 0.30, r));
       col += mix(ink(PEARL, r), vec3(1.0), 0.3) * edge * exp(-pow((r - uFront) / 0.045, 2.0)) * (0.05 + 0.5 * body);
       col += veil * edge * (0.022 + 0.055 * uMass * exp(-r * 3.0)) * (0.55 + 0.6 * puff) * mix(0.55, 1.0, open) * mix(1.0, 1.9, uOut); // light between the arms
+      col += ink(JET, r) * edge * lamplight(r) * (0.07 + 0.22 * body);
       col += sea * edge * (0.07 * rings(r).x + 0.05 * m.w);
     }
     // where this line of sight comes closest to the jet, and how much is sung there
@@ -357,7 +368,7 @@
       vec3 o = uEye - vec3(normalize(uRight.xy) * bow, along), gap = o - ray * dot(o, ray);
       float sung = heard(2.0, along / 0.72), wide = 0.012 + 0.050 * along;
       float d2 = dot(gap, gap) / (wide * wide);
-      col += (mix(sings(along), vec3(1.0, 0.97, 0.93), 0.8 * exp(-d2 * 3.0)) * (0.34 * exp(-d2 * 2.2) + 0.075 * exp(-sqrt(d2) * 0.9))) * sung * sung * smoothstep(1.25, 0.6, along);
+      col += (mix(sings(along), mix(ink(PEARL, along), vec3(1.0), 0.5), 0.55 * exp(-d2 * 3.0)) * (0.42 * exp(-d2 * 2.2) + 0.075 * exp(-sqrt(d2) * 0.9))) * sung * sung * smoothstep(1.25, 0.6, along);
     }
     vec4 h = seen(vec3(0.0));
     if (h.w > 0.0) {
@@ -401,25 +412,25 @@
   }`;
 
   // THE LIGHTS. In order: shadow and body of the arms, each at two ends of its range; their
-  // brightest; core, and its outskirts; the blush round it; the clouds where stars are born;
-  // the rim; the voice; the night. `mood`: how major, how bright and how driving, within
+  // brightest; core, and its outskirts; the blush round it; the clouds where stars are born,
+  // which echo the voice; the rim; the voice; the night. `mood`: how major, how bright and how driving, within
   // the range that songs really cover
   const rgb = hex => [parseInt(hex.slice(0, 2), 16) / 255, parseInt(hex.slice(2, 4), 16) / 255, parseInt(hex.slice(4, 6), 16) / 255];
   const LIGHTS = [
     // what the eye would see
-    { name: 'visible', mood: [0.62, 0.48, 0.56], ink: ['0a2050', '241258', '3a86f0', '9a5cf0', 'd4e4ff', 'ffe0ae', 'ff9c58', 'ff8f86', 'ff4d70', '7046d8', 'ff9a78', '080c1c'] },
+    { name: 'visible', mood: [0.62, 0.48, 0.56], ink: ['0a2050', '241258', '3a86f0', '9a5cf0', 'd4e4ff', 'ffe0ae', 'ff9c58', 'ff8f86', 'ff5c7c', '7046d8', 'ff9f98', '080c1c'] },
     // sulphur and oxygen as Hubble shows them: amber on teal
-    { name: 'hubble', mood: [0.86, 0.47, 0.60], ink: ['04323e', '3c2006', '18a0a8', 'f0982a', 'ffeccb', 'fff6e2', 'ffc870', 'f2b050', 'ffd884', '0c5f86', '8af0ff', '04101a'] },
+    { name: 'hubble', mood: [0.86, 0.47, 0.60], ink: ['04323e', '3c2006', '18a0a8', 'f0982a', 'ffeccb', 'fff6e2', 'ffc870', 'f2b050', 'ff8a66', '0c5f86', 'ff9a78', '04101a'] },
     // dust glowing in the infrared: rust and copper, with cold blue between, round a white core
-    { name: 'infrared', mood: [0.46, 0.34, 0.50], ink: ['3e100a', '0c2234', 'dc5626', '3f8cc0', 'ffdcb4', 'e2eeff', '9cc4ee', 'ffb48a', 'ffd45e', '7a2038', 'a4dcff', '140806'] },
+    { name: 'infrared', mood: [0.46, 0.34, 0.50], ink: ['3e100a', '0c2234', 'dc5626', '3f8cc0', 'ffdcb4', 'e2eeff', '9cc4ee', 'ffb48a', '8cc4ff', '7a2038', 'a8d4ff', '140806'] },
     // hydrogen: crimson and violet
-    { name: 'hydrogen', mood: [0.42, 0.48, 0.70], ink: ['400620', '240a4c', 'ea2c58', '8a3cf0', 'ffd6de', 'fff0d8', 'ffb070', 'ff8a6a', 'ffb45a', '6a18a0', '8cf4ec', '12040e'] },
+    { name: 'hydrogen', mood: [0.42, 0.48, 0.70], ink: ['400620', '240a4c', 'ea2c58', '8a3cf0', 'ffd6de', 'fff0d8', 'ffb070', 'ff8a6a', 'ffb45a', '6a18a0', 'ffc27c', '12040e'] },
     // oxygen: jade and deep water
-    { name: 'oxygen', mood: [0.54, 0.52, 0.34], ink: ['04342a', '06264a', '1cc08e', '2f8ce0', 'e2fff0', 'fffbe0', 'f0e08a', 'c8f0a0', 'ffe48a', '1a4fa8', 'ffa8c8', '03100e'] },
+    { name: 'oxygen', mood: [0.54, 0.52, 0.34], ink: ['04342a', '06264a', '1cc08e', '2f8ce0', 'e2fff0', 'fffbe0', 'f0e08a', 'c8f0a0', 'ffd07e', '1a4fa8', 'ffd79a', '03100e'] },
     // hot young stars in the ultraviolet: silver and ice, almost no colour, one hot accent
-    { name: 'ultraviolet', mood: [0.68, 0.66, 0.46], ink: ['1a2a42', '2c2148', '9cc0e8', 'a888ec', 'ffffff', 'f6f2ff', 'c0ccf6', 'dcd2ff', '8f5cff', '4a5cb4', 'ff6a3c', '0a0e18'] },
+    { name: 'ultraviolet', mood: [0.68, 0.66, 0.46], ink: ['1a2a42', '2c2148', '9cc0e8', 'a888ec', 'ffffff', 'f6f2ff', 'c0ccf6', 'dcd2ff', 'ff968c', '4a5cb4', 'ffb09c', '0a0e18'] },
     // the last sun on it: apricot over violet
-    { name: 'dusk', mood: [0.93, 0.56, 0.42], ink: ['3a120e', '260c48', 'ff8e5c', '8656f0', 'ffe8d2', 'fff2c8', 'ffc46a', 'ff9a86', 'ffe08a', '4a2cb0', '7cf0dc', '12081a'] },
+    { name: 'dusk', mood: [0.93, 0.56, 0.42], ink: ['3a120e', '260c48', 'ff8e5c', '8656f0', 'ffe8d2', 'fff2c8', 'ffc46a', 'ff9a86', 'b4b0ff', '4a2cb0', 'a8bcff', '12081a'] },
   ].map(l => ({ ...l, flat: l.ink.flatMap(h => [...rgb(h).map(v => v * v * 0.35 + v * 0.65), 1]) }));
 
   const ease = (dt, t) => 1 - Math.exp(-dt / t), mix = (a, b, x) => a + (b - a) * x;
