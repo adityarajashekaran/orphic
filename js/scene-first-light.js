@@ -1,51 +1,55 @@
 /* ORPHIC scene — FIRST LIGHT · every song a galaxy
- * One galaxy: a golden heart, spiral arms, and a voice. Every sound leaves the heart and
- * crosses the disc, and passes you on its way out.
+ * At first there is only a heart in the dark. Every sound throws matter out of it, and what
+ * lands builds the galaxy. Nothing in it is drawn beforehand: arms, threads and core are
+ * there because of what has been played, and thin out again when it stops.
  *
- *   HOW FAR THE LIGHT REACHES OUT ALONG THE ARMS IS THE ENERGY OF THE SONG. In a hush only
- *     the heart is alight, and the rest are embers; as it builds the light spreads, until a
- *     full passage is ablaze to the rim. It comes and goes over seconds, never at once.
- *   Over that, each sound does one thing only:
- *     BASS    a slow swell that you ride over
- *     KICK    a ring that rolls out from the heart
- *     SNARE   a ring that breaks into spray
- *     NOTES   single lights running out along the arms, with dark between them
- *     VOICE   the jet. Some galaxies fire a beam of light straight up out of the heart, with
- *             bright knots travelling along it. Here each phrase is a knot, and the beam
- *             bends with the melody, so the last few words stand written in the sky
- *   The disc has the cool colours, the heart and its voice the warm ones. The instruments
- *   are told apart by how they move, not by colour.
+ *   THE QUICK LAYER is the throwing. Every star in it is a projectile of its own, with its
+ *   own speed and height: it flies out of the heart along the spiral, and lands.
+ *     KICK    two clusters, on opposite sides, low over the disc
+ *     SNARE   two more, between those, flung up in an arc
+ *     NOTES   single lights, each on the line that belongs to it
+ *   THE SLOW LAYER is what they leave along their way. Beat upon beat grows an arm, a
+ *     melody spins threads between the arms, and a steady sound fills the disc with haze. How
+ *     far things fly is the energy of the song, so a hush only feeds the middle. It fades
+ *     over most of a minute.
+ *   And each shapes the other: the ring a beat sends out lights only what has been built,
+ *     and BASS is a swell that lifts it and you.
+ *   THE CORE is a ball of old stars in orbit. It gathers mass while the song is strong,
+ *     jumps with every throw, and turns faster the more there is going on.
+ *   THE VOICE is the jet. Some galaxies fire a beam of light straight up out of the heart,
+ *     with bright knots travelling along it. Here each phrase is a knot, and the beam bends
+ *     with the melody, so the last few words stand written in the sky.
  *
+ *   The disc has the cool colours, the heart and its voice the warm ones.
  *   The VIEW follows the song and never a single sound: low and near in a verse, high in a
  *   full passage. HOLDING BACK draws the arms in a little, like a breath; THE DROP lets it
- *   go. And every so often it draws back to SHOW THE WHOLE GALAXY: drums and notes have been
- *   leaving stars behind them all along, and from out there they show their own colours.
+ *   go. Every so often it draws back to show the whole galaxy as the song has made it.
  *
- * It never needs to know where a song ends. The next one grows from the heart and pushes
- * this one outwards, and the last few minutes are kept. Skips, pauses and mixes just work.
+ * It never needs to know where a song ends: the next one builds over what is left of this
+ * one. Skips, pauses and mixes just work.
  *
- * Nothing is simulated: where a star is follows from when it was born, and from the sound
- * of the last few seconds. World: the disc is z = 0, its rim at radius 1.
+ * Two things are kept: a map of the matter in the disc, and the sound of the last few
+ * seconds. Every star is placed and lit from those. World: the disc is z = 0, its rim at
+ * radius 1. The map is unwound: along x the angle an arm starts from, along y the radius.
  */
 (function () {
   'use strict';
   const M = window.ORPHIC;
-  const DIM = 704, COUNT = DIM * DIM;          // stars the song has left behind, oldest replaced first
-  const SEA = 230000, LANES = 108000, RIBBON = 64000; // and those that are always there, in the dark
+  const DISC = 640000, CORE = 56000, RIBBON = 64000; // stars: they are always there, and mostly dark
+  const THROWN = 32, EACH = 1500;              // throws under way, and stars in each
   const WAVES = 6;                             // rings under way
-  const KEEP = 240;                            // s of music the disc holds
-  const COLS = 256, RATE = 60, ROWS = 15;      // the last seconds of sound: bass, tune, voice, then 12 notes
-  const HILLS = [[0.026, 5.1, 2.3, 0.0], [0.020, -3.1, 6.7, 1.3]]; // the lie of the sea
-  const KICK = 1, SNARE = 2, NOTE = 3, NOVA = 5;
+  const MAPW = 768, MAPH = 256;
+  const COLS = 256, RATE = 60, ROWS = 3;       // the last seconds of sound: bass, tune, voice
+  const HILLS = [[0.017, 5.1, 2.3, 0.0], [0.012, -3.1, 6.7, 1.3]]; // the lie of the sea
+  const KICK = 0, SNARE = 1, NOTE = 2;
 
   const GLSL_SPACE = `
-  const float RISE = 12.0, WIND = 4.4;         // s; radians from heart to rim
-  uniform float uNow, uReach, uSpin, uWave[${WAVES * 4}], uKey, uHead, uOut, uFall, uTime, uDrift, uAlight, uCalm, uBeat;
+  uniform float uWind, uSpin, uWave[${WAVES * 4}], uKey, uHead, uOut, uFall, uTime, uDrift, uAlight, uCalm, uBeat;
   uniform vec3 uEye, uAhead, uRight, uUp;
   uniform float uZoom, uAspect;
-  uniform sampler2D uSound;
-  // log time: the last few seconds have a third of the disc, and minutes share the rest
-  float radius(float age) { return 0.035 + 0.965 * log(1.0 + age / RISE) / uReach; }
+  uniform sampler2D uSound, uMap;
+  // the matter at an unwound angle and radius: x from kicks, y snares, z notes and haze, w fresh
+  vec4 matter(float a, float r) { return textureLod(uMap, vec2(a / 6.28318, clamp(r / 1.2, 0.002, 0.998)), 0.0); }
   float heard(float row, float late) { // the sound as it was that many seconds ago
     return textureLod(uSound, vec2((uHead - min(late * ${RATE.toFixed(1)}, ${(COLS - 6).toFixed(1)})) / ${COLS.toFixed(1)}, (row + 0.5) / ${ROWS.toFixed(1)}), 0.0).r;
   }
@@ -65,14 +69,14 @@
   float hill(vec2 q) { return ${HILLS.map(h => `${h[0].toFixed(3)} * sin(q.x * ${h[1].toFixed(2)} + q.y * ${h[2].toFixed(2)} + ${h[3].toFixed(2)})`).join(' + ')}; }
   float bass(float r) { return heard(0.0, r / 0.42); }
   float surface(vec2 q, float r, vec3 ring) {
-    return (hill(q) + (bass(r) - 0.30) * 0.190) * smoothstep(0.03, 0.28, r) + ring.y * 0.060 * smoothstep(0.04, 0.20, r);
+    return (hill(q) + (bass(r) - 0.30) * 0.115) * smoothstep(0.03, 0.28, r) + ring.y * 0.060 * smoothstep(0.04, 0.20, r);
   }
   vec2 turned(vec2 p) { float c = cos(uSpin), s = sin(uSpin); return mat2(c, s, -s, c) * p; }
   vec2 silk(vec2 p, vec2 g, float r) { // slow swirls that gather the stars into threads
     vec2 q = p * 2.6 + 7.0;
     vec2 swirl = vec2(fbm(q + vec2(uDrift, 0.0)), fbm(q + vec2(5.2, 1.3 - uDrift))) - 0.48;
     vec2 fine = vec2(vnoise(p * 17.0 + 3.0), vnoise(p * 17.0 + 31.0)) - 0.5;
-    return (swirl * 0.34 + fine * 0.030) * smoothstep(0.05, 0.75, r) + (g - 0.5) * 0.012 * (0.3 + r);
+    return (swirl * 0.34 + fine * 0.018) * smoothstep(0.05, 0.75, r) + (g - 0.5) * 0.012 * (0.3 + r);
   }
   float breath() { return 1.0 - 0.15 * max(uFall, 0.0) + 0.30 * max(-uFall, 0.0); } // held in, or let go
   // how brightly the galaxy itself burns at r: the light spreads outwards with the song's energy
@@ -107,25 +111,27 @@
     fragColor = vec4(vCol * exp(-r2 * 3.2) * (1.0 - smoothstep(0.7, 1.0, r2)), 1.0);
   }`;
 
-  // the sea, the lanes the notes run along, and the ribbon: always there, lit only by sound
-  const SEA_VERT = `#version 300 es
+  // where matter lies the stars burn; where there is none they are dark
+  const STAR_VERT = `#version 300 es
   precision highp float;
   ${M.GLSL_LIB}
   ${GLSL_SPACE}
   ${GLSL_POINT}
+  uniform float uOrbit, uMass, uFat;
   void main() {
     int id = gl_VertexID;
     vec2 h = hash22(vec2(float(id % 4096), float(id / 4096)) + 0.5), g = hash22(vec2(float(id / 4096), float(id % 4096)) * 1.7 + 9.0);
+    vec2 e = hash22(vec2(float(id % 977), float(id / 977)) * 2.3 + 41.0);
     gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 1.0; vCol = vec3(0.0);
     float inside = 1.0 - uOut;
 
-    if (id >= ${SEA + LANES}) { // THE VOICE: a jet out of the heart, straight up. (Another goes down, unseen from here)
+    if (id >= ${DISC + CORE}) { // THE VOICE: a jet out of the heart, straight up. (Another goes down, unseen from here)
       float z = 1.25 * h.x, late = z / 0.72, sung = heard(2.0, late);
       if (sung < 0.01) return;
       float tune = 0.4 * heard(1.0, late) + 0.3 * (heard(1.0, late + 0.06) + heard(1.0, max(late - 0.06, 0.0)));
       float a = g.x * 6.28318, w = sqrt(-2.0 * log(max(h.y, 1e-3))) * 0.5; // a dense core in a thin sheath
-      float wide = 0.005 + 0.036 * z + 0.026 * sung * smoothstep(0.0, 0.2, z);
-      vec3 p = vec3((tune - 0.42) * 0.62 * smoothstep(0.02, 0.50, z) + cos(a) * w * wide, sin(a) * w * wide, z);
+      float wide = 0.005 + 0.036 * z + 0.026 * sung * smoothstep(0.0, 0.2, z), turn = z * 16.0 - uTime * 5.0;
+      vec3 p = vec3((tune - 0.42) * 0.62 * smoothstep(0.02, 0.50, z) + cos(a + turn) * w * wide, sin(a + turn) * w * wide, z);
       float below = id % 4 == 0 ? 1.0 : 0.0;     // from inside, the disc hides that one
       p.z *= 1.0 - 2.0 * below;
       float knot = sung * sung * (0.45 + 0.55 * smoothstep(0.9, 0.0, w));
@@ -133,84 +139,135 @@
       return;
     }
 
-    float r, th, lane = -1.0, bulge = 0.0, arm = 0.0;
-    if (id < ${SEA}) { // two great arms, two lesser ones, a thin disc between, and the old heart
-      vec2 e = hash22(vec2(float(id % 977), float(id / 977)) * 2.3 + 41.0);
-      float pick = e.x, off = (g.x + g.y + fract(g.x * 53.0) - 1.5) / 1.5;
-      if (pick < 0.13) { bulge = 1.0; r = 0.010 + 0.17 * h.x * h.x; th = e.y * 6.28318; }
-      else if (pick < 0.80) {
-        arm = 1.0; r = 0.06 + 1.04 * pow(h.x, 0.72);
-        float which = floor(e.y * 2.0) * 2.0 + (pick < 0.60 ? 0.0 : 1.0);
-        th = which * 1.5708 + WIND * r + off * (pick < 0.60 ? 0.40 : 0.30);
-      } else { r = 0.05 + 1.05 * pow(h.x, 0.60); th = e.y * 6.28318; }
-    } else { // the notes run along the arms, three to each
-      lane = float(id % 12); r = 0.05 + 1.05 * h.x;
-      th = (floor(lane / 3.0) + (mod(lane, 3.0) - 1.0) * 0.17) * 1.5708 + WIND * r + (g.y - 0.5) * (h.y - 0.5) * 0.24;
+    if (id >= ${DISC}) { // THE CORE: every star on its own tilted orbit, the inner ones quickest
+      float far = pow(h.x, 1.25), a = (0.012 + 0.098 * sqrt(far) + 0.05 * far * far) * uMass * (1.0 + 0.30 * uBeat * (0.3 + far));
+      float lean = acos(clamp(1.0 - 2.0 * h.y, -1.0, 1.0)) - 1.5708 + 1.5708 * step(0.5, g.x), node = e.x * 6.28318, at = e.y * 6.28318 + uOrbit / (0.25 + 2.2 * far);
+      vec3 p = vec3(cos(at), sin(at) * cos(lean), sin(at) * sin(lean));
+      p = a * vec3(p.x * cos(node) - p.y * sin(node), p.x * sin(node) + p.y * cos(node), p.z * uFat);
+      float near = dot(normalize(p + 1e-5), -uAhead);              // the side facing you is the brighter
+      float lit = (0.30 + 0.30 * exp(-far * 5.0)) * (0.14 + 0.86 * smoothstep(-0.8, 0.9, near)) * (0.60 + 0.40 * uMass + 0.8 * uBeat * exp(-far * 2.0));
+      lit *= 0.45 + 0.55 * smoothstep(0.0, 0.035, abs(p.z)); // dust in the plane of the disc cuts across it
+      put(p, mix(vec3(1.0, 0.93, 0.80), gold(0.03 + 0.20 * far), smoothstep(0.0, 0.30, far)) * lit, g.x, step(0.985, g.y));
+      return;
     }
-    float home = r;
-    r *= breath();
-    vec2 p = vec2(cos(th), sin(th)) * r;
-    p += silk(p, g, r) * (lane < 0.0 ? 1.0 : 0.45);
-    vec2 q = p; p = turned(p); r = length(p);
-    vec3 ring = rings(r);
-    float z = surface(q, r, ring) + (h.x + g.y - 1.0) * (0.004 + 0.012 * r) + bulge * (fract(g.x * 91.0) - 0.5) * 0.11 * exp(-r * 14.0), lit, white = 0.0;
-    float ember = 0.75 + 0.25 * sin(uTime * (0.7 + 1.6 * g.y) + h.y * 40.0) * uCalm; // in a hush they glimmer, each in its own time
-    if (lane < 0.0) {
-      float thrown = g.x > 0.70 ? ring.z * g.y * g.y * smoothstep(0.08, 0.34, r) : 0.0; // SNARE: spray, and it shines while it flies
-      z += thrown * 0.22;
-      float crest = clamp((bass(r) - 0.32) * 1.7, 0.0, 1.0); // BASS: the crests catch a little light
-      lit = (0.050 + alight(home) * (0.20 + 0.40 * arm)) * ember * mix(1.0, 1.5, uCalm) + 0.50 * crest * crest + 2.7 * ring.x + 2.4 * thrown + 0.42 * bulge;
-      white = clamp(0.45 * ring.x + 0.8 * thrown, 0.0, 0.7);
-    } else {                                    // NOTES
-      float run = heard(3.0 + mod(lane * 7.0, 12.0), home / 0.62);
-      lit = 0.040 + 2.9 * run * run + 0.5 * ring.x; white = 0.65 * run;
-      z += 0.016 * run;
-    }
-    lit *= mix(1.0, 0.75, uOut) * (0.25 + 0.75 * smoothstep(0.04, 0.22, r) + 0.15 * bulge);
-    put(vec3(p, z), mix(mix(cool(uKey + 0.16 * r), gold(r), max(bulge, 0.8 * smoothstep(0.24, 0.05, r))), vec3(0.93, 0.96, 1.0), white) * lit, h.y, step(0.992, g.x) * step(lane, -0.5));
-  }`;
 
-  // what the song leaves behind. From inside it is dark matter that the rings light up; from
-  // outside it is the galaxy
-  const LEFT_VERT = `#version 300 es
-  precision highp float;
-  ${M.GLSL_LIB}
-  ${GLSL_SPACE}
-  ${GLSL_POINT}
-  uniform sampler2D uStars;
-  uniform float uOldest;
-  void main() {
-    ivec2 at = ivec2(gl_VertexID % ${DIM}, gl_VertexID / ${DIM});
-    vec4 s = texelFetch(uStars, at, 0);         // when, angle, chord, kind + power
-    float age = uNow - s.x;
-    gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 1.0; vCol = vec3(0.0);
-    if (s.x < 0.0 || age < 0.0) return;
-    vec2 h = hash22(vec2(at) + 0.5), g = hash22(vec2(at) * 1.7 + 9.0);
-    float kind = floor(s.w), power = fract(s.w), home = radius(age);
-    float r = home * breath(), th = s.y + WIND * home;
+    // THE DISC. A star's home is fixed; the matter around draws it closer, and lights it
+    float r = 0.04 + 1.12 * pow(h.x, 0.58), a = e.x * 6.28318;
+    vec4 m0 = matter(a - 0.09, r), m1 = matter(a + 0.09, r);
+    a += clamp((dot(m1.xyz, vec3(1.0)) - dot(m0.xyz, vec3(1.0))) * 0.40, -0.13, 0.13);
+    vec4 m = matter(a, r);
+    float dense = m.x + m.y + m.z;
+    float home = r, th = a + uWind * r;
+    r *= breath();
     vec2 p = vec2(cos(th), sin(th)) * r;
     p += silk(p, g, r);
     vec2 q = p; p = turned(p); r = length(p);
     vec3 ring = rings(r);
-    float z = surface(q, r, ring) + (h.x + h.y - 1.0) * (0.004 + 0.014 * r);
+    float here = min(dense, 1.4), up = (h.y + g.x + g.y - 1.5) / 1.5;
+    float z = surface(q, r, ring) + up * (0.007 + 0.022 * r + 0.060 * here * exp(-r * 1.1)) * (0.6 + 0.8 * g.y); // arms have body
+    float thrown = g.x > 0.74 ? ring.z * g.y * g.y * smoothstep(0.08, 0.34, r) * min(1.0, here * 1.5) : 0.0;
+    z += thrown * 0.20;
+    float crest = clamp((bass(r) - 0.32) * 1.7, 0.0, 1.0), ember = 1.0 + 0.45 * sin(uTime * (0.7 + 1.6 * g.y) + h.y * 40.0) * uCalm;
+    float lit = 0.016 + 0.045 * uCalm * (0.4 + 0.6 * exp(-home * 2.5)) * ember + here * (0.13 + 0.50 * alight(home)) * ember + 0.30 * m.w + here * (0.55 * crest * crest + 1.7 * ring.x) + 0.16 * ring.x + 2.0 * thrown;
+    // cool all through: kicks deep, snares paler, notes palest, and white where it is fresh
+    vec3 col = cool(uKey + 0.16 * r + (0.20 * m.y - 0.06 * m.x) / (dense + 0.05));
+    col = mix(col, vec3(0.80, 0.90, 1.0), 0.35 * m.z / (dense + 0.10));
+    col = mix(col, gold(r), 0.85 * smoothstep(0.26 * uMass, 0.05, r));
+    lit *= mix(0.30, 1.0, smoothstep(0.09 * uMass, 0.20 * uMass, r)); // the core outshines what lies around it
+    col = mix(col, vec3(0.94, 0.97, 1.0), clamp(0.30 * m.w + 0.25 * ring.x + 0.6 * thrown, 0.0, 0.8));
+    // from outside, the oldest and furthest glow like embers
+    col = mix(col, mix(col, vec3(1.0, 0.45, 0.30), 0.55), uOut * smoothstep(0.45, 1.0, r));
+    put(vec3(p, z), col * lit * mix(1.0, 1.25, uOut), h.y, step(0.994, e.y) * min(1.0, here * 2.0));
+  }`;
 
-    // born blue white, cooling through violet and rose to gold and ember, tinted by its chord
-    float old = clamp((home - 0.04) / 0.96, 0.0, 1.0);
-    vec3 own = mix(vec3(0.70, 0.88, 1.0), vec3(0.16, 0.42, 1.0), smoothstep(0.03, 0.22, old));
-    own = mix(own, vec3(0.62, 0.20, 1.0), smoothstep(0.20, 0.42, old));
-    own = mix(own, vec3(1.0, 0.24, 0.40), smoothstep(0.40, 0.66, old));
-    own = mix(own, vec3(1.0, 0.56, 0.16), smoothstep(0.62, 0.90, old));
-    own = mix(own, cool(s.z), 0.25);
-    float lit = (0.16 + 0.70 * power) * (0.13 + 0.87 / (1.0 + age / 22.0)) * mix(0.16, 1.0, smoothstep(0.03, 0.16, r));
-    if (kind == ${NOVA.toFixed(1)}) lit *= mix(0.30, 1.35, smoothstep(0.05, 0.35, r));
-    lit *= smoothstep(uOldest, uOldest * 0.86, age);
-    lit *= mix(0.22 + 0.85 * alight(home) + 2.6 * ring.x, 2.0 + 2.2 * ring.x, uOut);
-    put(vec3(p, z), mix(mix(cool(uKey + 0.16 * r), own, uOut), vec3(1.0), 0.35 * min(ring.x, 1.0)) * lit, h.y, step(0.990, g.y));
+  // what is in the air just now: streaks, each from where its star is to where it was
+  const THROW_VERT = `#version 300 es
+  precision highp float;
+  ${M.GLSL_LIB}
+  ${GLSL_SPACE}
+  uniform float uPx, uMass;
+  uniform vec4 uRun[${THROWN}], uRun2[${THROWN}]; // angle, radius, power, kind; how far, how fast, s since it left, s it takes
+  out vec3 vCol; out vec2 vAt;
+  vec3 place(float u, vec2 h, vec2 g, vec4 run, vec4 more, float far, float high) {
+    float v = clamp(u, 0.0, 1.0), r = 0.03 + (far - 0.03) * (1.0 - (1.0 - v) * (1.0 - v)); // quick away, and slowing
+    float wide = run.w > 1.5 ? 0.045 : 0.22, th = run.x + (h.x + g.y - 1.0) * wide * (0.35 + 0.65 * v) + uWind * r;
+    vec2 p = vec2(cos(th), sin(th)) * r * breath();
+    p += silk(p, g, r) * v * v;                 // where it lands is where the matter lies
+    vec2 q = p; p = turned(p); r = length(p);
+    return vec3(p, surface(q, r, vec3(0.0)) * v + high * 4.0 * v * (1.0 - v));
+  }
+  void main() {
+    gl_Position = vec4(2.0, 2.0, 0.0, 1.0); vCol = vec3(0.0); vAt = vec2(0.0);
+    int id = gl_VertexID / 6, corner = gl_VertexID % 6;
+    vec4 run = uRun[gl_InstanceID], more = uRun2[gl_InstanceID];
+    if (run.z < 0.01) return;
+    vec2 h = hash22(vec2(float(id), float(gl_InstanceID)) + 0.5), g = hash22(vec2(float(id) * 1.7, float(gl_InstanceID) + 9.0)), e = hash22(vec2(float(id) * 2.3 + 5.0, float(gl_InstanceID)));
+    bool note = run.w > 1.5, snare = run.w > 0.5 && !note;
+    if (note && id > 110) return;               // a note is a small thing
+    float took = more.w * (note ? 0.96 + 0.10 * e.x : 0.65 + 0.70 * e.x), u = (more.z - (note ? 0.030 : 0.07) * h.y) / took;
+    if (u < 0.0 || u > 1.25) return;
+    float far = more.x * (note ? 0.94 + 0.10 * g.x : 0.28 + 0.72 * sqrt(g.x));
+    float high = far * (note ? 0.05 : snare ? 0.07 + 0.20 * e.y * e.y : 0.02 + 0.16 * e.y * e.y);
+    vec4 a = seen(place(u, h, g, run, more, far, high)), b = seen(place(u - (note ? 0.018 : 0.038) / took, h, g, run, more, far, high));
+    if (a.w < 0.03 || b.w < 0.03) return;
+    vec2 pa = a.xy / a.w * vec2(uAspect, 1.0), pb = b.xy / b.w * vec2(uAspect, 1.0), dir = pa - pb;
+    dir = length(dir) > 1e-5 ? normalize(dir) : vec2(1.0, 0.0);
+    float size = uPx / 900.0 * (0.55 + 0.85 * h.y * h.y) * (note ? 1.5 : 1.0) * clamp(0.60 / a.w, 0.7, 7.0);
+    vec2 c = vec2(corner == 1 || corner == 2 || corner == 4, corner == 2 || corner == 4 || corner == 5);
+    vec2 p = mix(pb, pa, c.x) + dir * (c.x - 0.5) * size * 2.0 + vec2(-dir.y, dir.x) * (c.y - 0.5) * 2.0 * size;
+    gl_Position = vec4(p / vec2(uAspect, 1.0), 0.0, 1.0);
+    vAt = c * 2.0 - 1.0;
+    float r = 0.03 + far * clamp(u, 0.0, 1.0);
+    vec3 col = mix(cool(uKey + 0.16 * r + (snare ? 0.20 : -0.06)), vec3(0.95, 0.98, 1.0), (note ? 0.85 : 0.50) * (1.0 - 0.6 * min(u, 1.0)));
+    col = mix(vec3(1.0, 0.86, 0.62), col, smoothstep(0.03, 0.22, r));   // it leaves the heart still hot
+    float lit = run.z * (note ? 1.7 : 1.35) * smoothstep(0.0, 0.05, u) * (1.0 - smoothstep(0.92, 1.25, u)); // and goes out as it sinks in
+    vCol = col * lit * (0.5 + 0.9 * e.x) / clamp(length(pa - pb) / (size * 5.0), 1.0, 2.6) * smoothstep(0.03, 0.10, a.w);
+  }`;
+  const STREAK_FRAG = `#version 300 es
+  precision highp float;
+  in vec3 vCol; in vec2 vAt; out vec4 fragColor;
+  void main() {
+    float across = exp(-vAt.y * vAt.y * 3.5), along = smoothstep(-1.0, 0.75, vAt.x) * smoothstep(1.0, 0.80, vAt.x);
+    fragColor = vec4(vCol * across * along, 1.0);
+  }`;
+
+  // the map: what was there fades and spreads a little, and what flies past adds to it
+  const MAP_FRAG = M.FRAG_HEADER + M.GLSL_LIB + `
+  uniform sampler2D uOld;
+  uniform vec4 uRun[${THROWN}], uRun2[${THROWN}];
+  uniform float uDt, uHaze, uReachOut, uDrift;
+  void main() {
+    float r = vUV.y * 1.2, a = vUV.x * 6.28318;
+    vec2 px = vec2(1.0 / ${MAPW.toFixed(1)}, 1.0 / ${MAPH.toFixed(1)});
+    vec2 at = vec2(vUV.x, clamp(vUV.y - uDt * 0.0035, 0.003, 0.997)); // it all moves slowly outwards
+    vec4 m = texture(uOld, at), side = texture(uOld, at + vec2(px.x, 0.0)) + texture(uOld, at - vec2(px.x, 0.0));
+    m.xy = mix(m.xy, side.xy * 0.5, min(0.5, uDt * 1.1));            // an old arm is a broad one
+    m.xyz *= exp(-uDt / vec3(40.0, 36.0, 20.0));
+    m.w *= exp(-uDt / 0.55);
+    vec4 add = vec4(0.0);
+    for (int i = 0; i < ${THROWN}; i++) {
+      vec4 run = uRun[i], more = uRun2[i];
+      if (run.z < 0.01) continue;
+      float d = r - run.y;
+      if (abs(d) > 0.10) continue;
+      float off = abs(a - mod(run.x, 6.28318)); off = min(off, 6.28318 - off);
+      bool note = run.w > 1.5;
+      float wide = note ? 0.040 : 0.15 + 0.05 * r;
+      float lay = run.z * exp(-off * off / (wide * wide)) * exp(-d * d * 900.0) * uDt * more.y * 17.0 * smoothstep(1.0, 0.75, run.y / more.x * 0.98);
+      if (note) add.z += lay * 0.24; else if (run.w > 0.5) add.y += lay * 0.17; else add.x += lay * 0.20;
+      add.w += lay * (note ? 0.45 : 0.30);
+    }
+    // haze: a steady sound fills the disc unevenly, in drifts
+    float patches = smoothstep(0.35, 0.75, fbm(vec2(cos(a), sin(a)) * (1.2 + 2.4 * r) + vec2(r * 3.0 - uDrift * 2.0, 4.0)));
+    add.z += uHaze * uDt * (0.25 + patches) * smoothstep(uReachOut + 0.15, uReachOut - 0.45, r);
+    m.xyz += add.xyz * max(vec3(0.0), 1.0 - m.xyz / vec3(1.0, 1.0, 0.75));
+    m.w = min(1.0, m.w + add.w);
+    fragColor = m;
   }`;
 
   // the glow in the water, and the heart: soft, so drawn small
   const GLOW_FRAG = M.FRAG_HEADER + M.GLSL_LIB + GLSL_SPACE + `
-  uniform float uHeart, uLevel, uGrown, uFloor;
+  uniform float uHeart, uFloor, uMass;
   void main() {
     vec2 s = (vUV * 2.0 - 1.0) * vec2(uAspect, 1.0) / uZoom;
     vec3 ray = normalize(uAhead + uRight * s.x + uUp * s.y), col = vec3(0.0);
@@ -220,25 +277,22 @@
       float close = smoothstep(0.02, 0.22, t) * smoothstep(0.0, 0.05, abs(ray.z)), r = length(p);
       float c0 = cos(uSpin), s0 = sin(uSpin);
       vec2 q = mat2(c0, -s0, s0, c0) * p;       // as it lay before the disc turned
-      float th = atan(q.y, q.x) - WIND * r;     // unwound, so the clouds lie along the arms
+      float th = atan(q.y, q.x) - uWind * r;    // unwound, as the map is
+      vec4 m = matter(th, r) * 0.40 + (matter(th - 0.06, r) + matter(th + 0.06, r) + matter(th, r - 0.02) + matter(th, r + 0.02)) * 0.15;
       vec2 along = vec2(cos(th), sin(th)) * (0.7 + 1.1 * r);
-      float n = fbm(along * 2.1 + 3.0), m = fbm(q * 4.6 + n * 1.8 + uDrift);
-      float cloud = smoothstep(0.30, 0.86, n * 0.62 + m * 0.62), edge = smoothstep(1.25, 0.55, r) * close;
-      float crest = clamp((bass(r) - 0.32) * 1.7, 0.0, 1.0);
-      // inside: nothing but the sound passing. Outside: the clouds show
-      float curl = th + 0.10 * (n - 0.5), arms = 0.62 * pow(0.5 + 0.5 * cos(curl * 2.0), 3.0) + 0.38 * pow(0.5 + 0.5 * cos(curl * 4.0), 4.0);
-      arms *= 1.0 - 0.75 * smoothstep(0.35, 0.95, cos((curl + 0.34) * 2.0)) * smoothstep(0.10, 0.25, r); // dust, along their inner edge
-      vec3 sea = mix(cool(uKey + 0.16 * r), gold(r), smoothstep(0.26, 0.04, r)) * (0.35 + 0.65 * cloud);
-      col += sea * edge * (0.006 + 0.30 * alight(r) * arms + 0.15 * crest * crest + 0.95 * rings(r).x + 0.30 * exp(-r * 9.0) * (0.4 + 0.6 * uLevel)) * (1.0 - uOut);
-      vec3 tint = mix(vec3(0.10, 0.28, 0.95), vec3(0.62, 0.12, 0.80), smoothstep(0.08, 0.50, r));
-      tint = mix(tint, vec3(0.95, 0.30, 0.14), smoothstep(0.45, 0.95, r));
-      col += mix(tint, cool(uKey), 0.3) * edge * uGrown * uOut * (cloud * (0.12 + 0.55 * arms) + 0.16 * exp(-r * 2.2) + 0.7 * rings(r).x);
+      float n = fbm(along * 2.1 + 3.0), c1 = fbm(q * 4.6 + n * 1.8 + uDrift);
+      float cloud = smoothstep(0.30, 0.86, n * 0.62 + c1 * 0.62), dense = m.x + m.y + m.z;
+      float dust = 1.0 - 0.7 * smoothstep(0.45, 0.75, fbm(along * 5.0 + q * 2.0 + 11.0)) * smoothstep(0.06, 0.2, r); // dark lanes in it
+      float body = dense * mix(0.35, 1.0, cloud) * dust, edge = smoothstep(1.25, 0.70, r) * close, crest = clamp((bass(r) - 0.32) * 1.7, 0.0, 1.0);
+      vec3 sea = mix(cool(uKey + 0.16 * r + (0.20 * m.y - 0.06 * m.x) / (dense + 0.05)), gold(r), 0.85 * smoothstep(0.24 * uMass, 0.04, r));
+      col += sea * edge * (body * (0.050 + 0.20 * alight(r) + 0.26 * crest * crest + 0.80 * rings(r).x) + 0.10 * rings(r).x + 0.07 * m.w * dust);
+      col = mix(col, col * vec3(1.35, 0.85, 0.80) + vec3(0.10, 0.02, 0.0) * body * edge, uOut * smoothstep(0.45, 1.0, r));
     }
     vec4 h = seen(vec3(0.0));
     if (h.w > 0.0) {
       vec2 d = (vUV * 2.0 - 1.0 - h.xy / h.w) * vec2(uAspect, 1.0) * h.w / uZoom;
       float r = length(d);
-      col += mix(gold(0.02), vec3(1.0, 0.95, 0.90), 0.55) * (exp(-r * r * 3200.0) * 2.0 + exp(-r * 24.0) * 0.70 + exp(-r * 7.0) * 0.12) * uHeart;
+      col += mix(gold(0.02), vec3(1.0, 0.95, 0.90), 0.55) * (exp(-r * r * 12000.0) * 0.8 + exp(-r * 24.0) * 0.13 * uMass + exp(-r * 7.5) * 0.08 * uMass) * uHeart;
     }
     fragColor = vec4(col, 1.0);
   }`;
@@ -279,10 +333,12 @@
     modes: ['music', 'ambient'],
     create(glc) {
       const gl = glc.gl;
-      const pSea = glc.program(POINT_FRAG, SEA_VERT), pLeft = glc.program(POINT_FRAG, LEFT_VERT), pGlow = glc.program(GLOW_FRAG);
+      const pStar = glc.program(POINT_FRAG, STAR_VERT), pThrow = glc.program(STREAK_FRAG, THROW_VERT), pMap = glc.program(MAP_FRAG), pGlow = glc.program(GLOW_FRAG);
       const pFar = glc.program(POINT_FRAG, FAR_VERT), pCopy = glc.program(COPY_FRAG), pShow = glc.program(SHOW_FRAG);
       const bloom = M.makeBloom(glc, { div: 4, passes: 3 });
       const vao = gl.createVertexArray();
+      const map = glc.pingpong(MAPW, MAPH, { repeat: true });
+      map.a.clear(); map.b.clear();
       let main = null, glow = null;
 
       function texture(w, h, inside, format, data, filter, wrap) {
@@ -293,33 +349,26 @@
           [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
         return tex;
       }
-      const stars = new Float32Array(COUNT * 4).fill(-1), sound = new Float32Array(COLS * ROWS);
-      const starTex = texture(DIM, DIM, gl.RGBA32F, gl.RGBA, stars, gl.NEAREST, gl.CLAMP_TO_EDGE);
+      const sound = new Float32Array(COLS * ROWS);
       const soundTex = texture(COLS, ROWS, gl.R32F, gl.RED, sound, gl.getExtension('OES_texture_float_linear') ? gl.LINEAR : gl.NEAREST, gl.REPEAT);
-      let head = 0, fresh = 0;                  // the next star, and how many are not uploaded yet
       let col = 0, due = 0;
 
       const hits = M.makeHits({ snare: 0.20, kick: 0.22 }), tension = M.makeTension();
-      const waves = [], waveData = new Float32Array(WAVES * 4), owed = new Float32Array(12);
-      const lane = new Float32Array(12), since = new Float32Array(12).fill(1), row = new Float32Array(ROWS);
-      let now = 0, still = 0, clock = 0;        // the song's own clock stops in silence
-      let reach = Math.log(1 + 40 / 12), spin = 0, drift = 0, key = 0.6, seaKey = 0.6, tune = 0.5, sung = 0, bass = 0;
-      let kicks = 0, snares = 0, heart = 0.3, level = 0, energy = 0, grown = 0, crowd = 0, above = 0;
-      let lift = 0.3, tight = 0, reachOut = 0.2, calm = 1, pulse = 0;
+      const waves = [], waveData = new Float32Array(WAVES * 4), row = new Float32Array(ROWS);
+      const thrown = [], runData = new Float32Array(THROWN * 4), runMore = new Float32Array(THROWN * 4);
+      const since = new Float32Array(12).fill(1);
+      let still = 0, clock = 0, now = 0;        // the song's own clock stops in silence
+      let spin = 0, wind = 4.2, drift = 0, key = 0.6, seaKey = 0.6, tune = 0.5, sung = 0, bass = 0, haze = 0;
+      let kicks = 0, snares = 0, heart = 0.3, level = 0, energy = 0, above = 0, mass = 0.35, orbit = 0, fat = 0.7;
+      let grown = 0, lift = 0.3, tight = 0, reachOut = 0.2, calm = 1, pulse = 0;
 
-      function born(angle, kind, power, early) {
-        const i = head * 4;
-        stars[i] = Math.max(0, now - early);
-        stars[i + 1] = angle;
-        stars[i + 2] = key + (Math.random() - 0.5) * 0.05;
-        stars[i + 3] = kind + Math.min(0.99, Math.max(0.02, power));
-        head = (head + 1) % COUNT; fresh++;
-      }
-      /** how thickly to sow: a long song has to share the same number of stars */
-      const sow = n => 3.6 * n / (1 + Math.min(now, KEEP) / 60);
-      function stream(slot, rate, dt, each) { // so many a second, whatever the frame rate
-        owed[slot] += sow(rate) * dt;
-        for (; owed[slot] >= 1; owed[slot]--) each();
+      /** Throw a cluster out along the spiral. How far it gets is the energy of the song. */
+      function fling(angle, kind, power, speed) {
+        if (thrown.length === THROWN) thrown.splice(Math.max(0, thrown.findIndex(t => t.kind === NOTE)), 1); // a note gives way first
+        const reach = Math.min(1.12, 0.20 + 0.26 * power + 0.72 * reachOut);
+        // (they are away at once, and take a second or so to come down)
+        const takes = (0.45 + 0.75 * reach) / speed;
+        thrown.push({ angle, r: 0.035, kind, power, reach, takes, age: 0, now: 0 });
       }
       function launch(power, spray, speed) {
         if (waves.length === WAVES) waves.shift();
@@ -339,28 +388,28 @@
         tune += ((at / sum - lo) / (hi - lo) - tune) * ease(dt, 0.15);
       }
 
-      const trail = () => { const x = Math.random(); return x < 0.35 ? x * 0.12 : Math.pow(Math.random(), 1.6) * 1.1; };
-
       function listen(dt, ba) {
         const on = 1 - ba.quiet, beat = hits.now, QUARTER = Math.PI / 2;
         const mid = (ba.energy[3] + ba.energy[4] + ba.energy[5]) / 3; // how much there is where voices live
-        // drums: one ring each. (And stars for the arms, kicks on one pair and snares the other)
+        // Where on the disc things land is up to the music too: brighter sounds land further
+        // round, and no two hits quite alike, so an arm is as wide and ragged as the playing
+        const lean = (ba.bright - 0.45) * 0.9;
         if (ba.lowTransient >= 0.4) {
-          const p = ba.lowTransient, arm = (kicks++ % 2) * 2 * QUARTER;
-          launch(mix(0.55, 1, beat.hit), 0, 1.15);
-          for (let i = sow(560 * p); i > 0; i--) born(arm + bell() * 0.17, KICK, 0.30 + 0.6 * Math.random() * p, trail());
-        } else if (beat.nudge) launch(0.28, 0, 1.05);
+          const p = mix(0.6, 1, beat.hit) * ba.lowTransient, a = lean + bell() * 0.10 + (kicks++ % 4 === 3 ? 0.30 : 0);
+          fling(a, KICK, p, 0.95); fling(a + Math.PI, KICK, p, 0.95);
+          launch(0.75 * p, 0, 1.15);
+        } else if (beat.nudge) { const a = lean + bell() * 0.2; fling(a + (kicks % 2) * Math.PI, KICK, 0.35, 0.8); launch(0.22, 0, 1.05); }
         if (ba.snareTransient) {
-          const p = ba.snareTransient, arm = QUARTER + (snares++ % 2) * 2 * QUARTER;
-          launch(p, 1, 1.45);
-          for (let i = sow(520 * p); i > 0; i--) born(arm + bell() * 0.14, SNARE, 0.30 + 0.6 * Math.random() * p, trail());
+          const p = ba.snareTransient, a = QUARTER + lean + bell() * 0.12 + (snares++ % 4 === 3 ? 0.26 : 0);
+          fling(a, SNARE, p, 1.15); fling(a + Math.PI, SNARE, p, 1.15);
+          launch(0.85 * p, 1, 1.45);
         }
         // notes: only the clearest one or two of a moment, so that each can be followed
-        let first = -1, second = -1;
         // (they must be pitched, which drums are not, and sound above the bass, which has its swell)
         const tonal = clamp01(((ba.tonal[2] + ba.tonal[3] + ba.tonal[4] + ba.tonal[5]) / 4 - 0.09) / 0.12) * clamp01((mid - 0.22) / 0.16);
         const struck = Math.max(ba.onset[3], ba.onset[4], ba.onset[5]);
         above = Math.max(above * Math.exp(-dt / 0.05), struck);
+        let first = -1, second = -1;
         for (let k = 0; k < 12; k++) {
           since[k] += dt;
           const hit = Math.max(ba.noteOnset[k], struck > 0.35 ? 0.8 * struck * Math.pow(ba.chroma[k], 3) : 0);
@@ -368,22 +417,19 @@
           if (first < 0 || ba.chroma[k] > ba.chroma[first]) { second = first; first = k; }
           else if (second < 0 || ba.chroma[k] > ba.chroma[second]) second = k;
         }
-        crowd *= Math.exp(-dt / 1.2);
-        if (first >= 0) crowd += (1 - crowd) * 0.22;
-        for (let k = 0; k < 12; k++) {
-          const held = Math.pow(Math.max(0, (ba.chroma[k] - 0.55) / 0.45), 2) * tonal * ba.level * on;
-          if (since[k] > 0.05) lane[k] *= Math.exp(-dt / 0.11);
-          if (k === first || k === second) { lane[k] = k === first ? 1 : 0.62; since[k] = 0; }
-          lane[k] = Math.max(lane[k], 0.42 * held * (1 - 0.85 * crowd)); // a held note glows, when little else is struck
-          stream(k, 230 * held, dt, () => born((Math.floor((k * 7 % 12) / 3) + ((k * 7 % 12) % 3 - 1) * 0.17) * Math.PI / 2 + bell() * 0.03, NOTE, 0.25 + 0.5 * held, Math.random() * dt));
+        for (const k of [first, second]) if (k >= 0) { // a fifth apart, so the notes of a chord run side by side
+          since[k] = 0;
+          fling((k * 7 % 12) / 12 * 2 * Math.PI + 0.26, NOTE, k === first ? 0.9 : 0.55, 0.72);
         }
+        // a held chord goes on feeding its threads, unseen but for what it leaves
+        haze = on * (0.25 + 0.75 * ba.level) * (0.016 + 0.075 * tonal * ba.tone + 0.022 * ba.mid) * (1 + 1.6 * calm);
         // the voice: what is sung is tonal, where drums and most of a bass are not
         const pure = clamp01(((ba.tonal[3] + ba.tonal[4] + ba.tonal[5]) / 3 - 0.13) / 0.12) * clamp01((mid - 0.25) / 0.13);
         const voice = clamp01(((ba.env[3] + ba.env[4] + ba.env[5]) / 3 - 0.32) / 0.34) * pure * clamp01(ba.level * 1.6) * on;
         sung += (voice - sung) * ease(dt, voice > sung ? 0.05 : 0.14);
         bass += (ba.low * on - bass) * ease(dt, ba.low > bass ? 0.09 : 0.22);
         if (tension.drop) {
-          for (let i = 11000 * tension.drop; i > 0; i--) born(Math.random() * 2 * Math.PI, NOVA, 0.4 + 0.55 * Math.random(), Math.random() * 0.22);
+          for (let i = 0; i < 10; i++) fling(i / 10 * 2 * Math.PI + bell() * 0.1, i % 2 ? SNARE : KICK, 1, 1.05 + 0.25 * Math.random());
           launch(1.7 * tension.drop, 1, 0.85);
           heart = 2.4;
         }
@@ -392,7 +438,7 @@
       /** the sound of the last seconds, written at a fixed rate whatever the refresh rate */
       function record(dt) {
         due += dt * RATE;
-        row[0] = bass; row[1] = tune; row[2] = sung; row.set(lane, 3);
+        row[0] = bass; row[1] = tune; row[2] = sung;
         for (let n = Math.min(COLS, Math.floor(due)); n > 0; n--) { col = (col + 1) % COLS; for (let r = 0; r < ROWS; r++) sound[r * COLS + col] = row[r]; }
         due -= Math.floor(due);
         for (let r = 0; r < ROWS; r++) sound[r * COLS + (col + 1) % COLS] = row[r];
@@ -424,7 +470,7 @@
         const r = cam.r.go(mix(0.34, mix(mix(0.62, 0.50, calm), 0.92, high), smooth(grown)) - 0.10 * Math.min(0, fall), 2.6, dt);
         const h = cam.h.go(mix(mix(0.145, 0.095, calm), 0.38, high) + 0.10 * Math.max(0, -fall), 2.8, dt);
         const c = Math.cos(-spin), sn = Math.sin(-spin), low = sound[(col - Math.round(Math.min(4, r / 0.42) * RATE) + COLS * 4) % COLS];
-        floor = hillAt(sn * r, -c * r) + (low - 0.30) * 0.190;   // the swell under you, right now
+        floor = hillAt(sn * r, -c * r) + (low - 0.30) * 0.115;   // the swell under you, right now
         const ground = cam.ground.go(floor * 0.85, 0.55, dt);
         const aside = cam.aside.go(mix(0.20, 0.12, high) + 0.08 * Math.sin(clock * 0.11), 3, dt);
         const bank = cam.bank.go(0.05 * Math.sin(clock * 0.17) + 0.5 * (cam.turn.x - 0.10), 1.6, dt);
@@ -442,10 +488,10 @@
       }
 
       function set(prog) {
-        return prog.use().f('uNow', now).f('uReach', reach).f('uSpin', spin).f('uKey', seaKey).fv('uWave', waveData).f('uHead', col + due + 0.5)
+        return prog.use().f('uWind', wind).f('uSpin', spin).f('uMass', mass).f('uOrbit', orbit).f('uFat', fat).f('uKey', seaKey).fv('uWave', waveData).f('uHead', col + due + 0.5)
           .f('uOut', smooth(out)).f('uFall', fall).f('uTime', clock).f('uDrift', drift).f('uAlight', reachOut).f('uCalm', calm).f('uBeat', pulse)
           .v3('uEye', ...eye).v3('uAhead', ...ahead).v3('uRight', ...right).v3('uUp', ...up)
-          .f('uZoom', zoom).f('uAspect', glc.width / glc.height).f('uPx', Math.max(1, glc.height / 900) * 1.45).tex('uSound', soundTex, 3);
+          .f('uZoom', zoom).f('uAspect', glc.width / glc.height).f('uPx', Math.max(1, glc.height / 900) * 1.45).tex('uSound', soundTex, 3).tex('uMap', map.read.tex, 4);
       }
 
       return {
@@ -465,7 +511,6 @@
           if (pcm) for (let i = pcm.length - 1024; i < pcm.length; i += 4) loud = Math.max(loud, Math.abs(pcm[i]));
           still = loud < 0.0025 ? still + dt : 0;
           clock += dt; now += dt * run;                          // time stands still in silence
-          reach += (Math.log(1 + Math.min(KEEP, Math.max(40, now)) / 12) - reach) * ease(dt, 1.0);
           grown += (clamp01(now / 16) - grown) * ease(dt, 1.5);
 
           key = M.chromaHue(ba.chroma, key, dt * ba.tone * 1.6);
@@ -492,6 +537,29 @@
           for (const w of waves) { w.r += w.speed * dt; w.power *= Math.exp(-dt / 0.9); }
           while (waves.length && waves[0].r > 2.6) waves.shift();
           listen(dt, ba);
+          for (let i = thrown.length - 1; i >= 0; i--) { // they slow down as they go, and sink in
+            const t = thrown[i], was = t.r;
+            t.age += dt * run;
+            const v = Math.min(1, t.age / t.takes);
+            t.r = 0.03 + (t.reach - 0.03) * (1 - (1 - v) * (1 - v));
+            t.now = (t.r - was) / Math.max(dt, 1e-3);
+            if (t.age > t.takes * 1.7) thrown.splice(i, 1);
+          }
+          runData.fill(0); runMore.fill(1);
+          thrown.forEach((t, i) => {
+            runData.set([t.angle, t.r, t.power, t.kind], i * 4);
+            runMore.set([t.reach, t.now, t.age, t.takes], i * 4);
+          });
+          pMap.use().f('uDt', dt * run).f('uHaze', haze).f('uReachOut', reachOut).f('uDrift', drift)
+            .f4v('uRun', runData).f4v('uRun2', runMore).tex('uOld', map.read.tex, 0);
+          glc.draw(pMap, map.write);
+          map.swap();
+          // the core gathers while the song is strong. Its orbits quicken, and a hit jolts them
+          const wants = 0.34 + 0.50 * reachOut + 0.22 * bass;
+          mass += (wants - mass) * ease(dt, wants > mass ? 2.2 : 5);
+          orbit += dt * (0.10 + 0.75 * energy + 1.5 * pulse) * (0.15 + 0.85 * run);
+          fat += (0.80 + 0.40 * ba.mid * run - fat) * ease(dt, 0.5);
+          wind += (3.5 + 1.3 * clamp01(reachOut) - wind) * ease(dt, 7); // the arms wind up as it goes on
           record(dt);
           waveData.fill(0);
           for (let i = 0; i < WAVES; i++) waveData[i * 4 + 3] = 1;
@@ -502,17 +570,7 @@
           gl.activeTexture(gl.TEXTURE3);
           gl.bindTexture(gl.TEXTURE_2D, soundTex);
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, COLS, ROWS, gl.RED, gl.FLOAT, sound);
-          if (fresh) { // only the rows with new stars in them
-            gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D, starTex);
-            const rows = Math.min(DIM, Math.ceil(fresh / DIM) + 1), last = Math.floor(((head - 1 + COUNT) % COUNT) / DIM);
-            for (let i = 0; i < rows; i++) {
-              const y = (last - i + DIM) % DIM;
-              gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, DIM, 1, gl.RGBA, gl.FLOAT, stars, y * DIM * 4);
-            }
-            fresh = 0;
-          }
-          set(pGlow).f('uHeart', heart).f('uLevel', level).f('uGrown', grown).f('uFloor', floor * 0.6 * (1 - smooth(out)));
+          set(pGlow).f('uHeart', heart).f('uFloor', floor * 0.6 * (1 - smooth(out)));
           glc.draw(pGlow, glow);
           pCopy.use().tex('uSrc', glow.tex, 0);
           glc.draw(pCopy, main);
@@ -522,11 +580,10 @@
           gl.bindVertexArray(vao);
           set(pFar).bind();
           gl.drawArrays(gl.POINTS, 0, 3000);
-          set(pSea).bind();
-          gl.drawArrays(gl.POINTS, 0, SEA + LANES + RIBBON);
-          const oldest = stars[(head * 4 + 4) % (COUNT * 4)];
-          set(pLeft).f('uOldest', Math.min(KEEP * 1.25, oldest >= 0 ? now - oldest : 1e6)).tex('uStars', starTex, 0).bind();
-          gl.drawArrays(gl.POINTS, 0, COUNT);
+          set(pStar).bind();
+          gl.drawArrays(gl.POINTS, 0, DISC + CORE + RIBBON);
+          set(pThrow).f4v('uRun', runData).f4v('uRun2', runMore).bind();
+          if (thrown.length) gl.drawArraysInstanced(gl.TRIANGLES, 0, EACH * 6, thrown.length);
           gl.disable(gl.BLEND);
 
           bloom.render(main.tex, glc.width, glc.height, 0.60);
@@ -534,10 +591,10 @@
           glc.draw(pShow, target);
         },
         dispose() {
-          for (const p of [pSea, pLeft, pGlow, pFar, pCopy, pShow]) p.dispose();
+          for (const p of [pStar, pThrow, pMap, pGlow, pFar, pCopy, pShow]) p.dispose();
           if (main) { main.dispose(); glow.dispose(); }
           bloom.dispose();
-          gl.deleteTexture(starTex);
+          map.dispose();
           gl.deleteTexture(soundTex);
           gl.deleteVertexArray(vao);
         },
