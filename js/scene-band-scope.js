@@ -163,6 +163,7 @@
   M.registerScene({
     name: 'band scope · analysis debug',
     modes: ['music', 'speech', 'ambient'],
+    manualOnly: true, // a diagnostic view: open it by hand, auto-cycle skips it
     create(glc) {
       const gl = glc.gl;
       const prog = glc.program(FRAG);

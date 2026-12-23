@@ -448,9 +448,11 @@
       const d = M.scenes[i];
       return !d.modes || d.modes.includes(mode);
     }
+    // scenes marked manualOnly (diagnostic views) are never chosen automatically
+    const autoFits = (i, mode) => !M.scenes[i].manualOnly && sceneFits(i, mode);
     function pickSceneForMode(mode) {
       // jump somewhere fresh that suits the mode
-      const ok = M.scenes.map((d, i) => sceneFits(i, mode) ? i : -1).filter(i => i >= 0);
+      const ok = M.scenes.map((d, i) => autoFits(i, mode) ? i : -1).filter(i => i >= 0);
       if (!ok.length) return activeIdx;
       const fresh = ok.filter(i => i !== activeIdx);
       const pool = fresh.length ? fresh : ok;
@@ -461,9 +463,9 @@
       const n = M.scenes.length;
       for (let step = 1; step <= n; step++) {
         const i = (activeIdx + step) % n;
-        if (sceneFits(i, mode)) return i;
+        if (autoFits(i, mode)) return i;
       }
-      return activeIdx + 1;
+      return activeIdx;
     }
 
     // ---- input wiring ----

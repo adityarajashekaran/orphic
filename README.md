@@ -198,7 +198,7 @@ Spotify/Music on macOS, media keys on Windows, MPRIS on Linux.
 | 19 | **orbital cloud · hydrogen wavefunction** | 262k+ walkers sampling the hydrogen electron density \|ψ\|² | big musical moments move the electron to a new orbital through a real superposition; pitch, brightness and harmony choose which one, and the spectrum lights the tips of the lobes |
 | 20 | **two-body · warped spacetime** | real Newtonian gravity: two heavy bodies, a lighter companion and passing wanderers on a warped grid | the orbits are left to physics; the stars carry the music, with inner ones on the bass and outer ones on the treble, and a big return can capture a new body |
 | 21 | **band choir · spectrum voices** | eight orbs on soft physics, one per frequency band | the big orb is the beat, with snares hitting hardest and kicks lighter; the others each follow their own band. They draw together when the song holds back, and the first hit after that bursts them apart |
-| 22 | **band scope · analysis debug** | everything the audio engine hears, on one screen | a diagnostic view: kicks and snares, eight bands, notes, tempo, stereo position and how full the song is |
+| 22 | **band scope · analysis debug** | everything the audio engine hears, on one screen | a diagnostic view that auto-cycle skips: kicks and snares, eight bands, notes, tempo, stereo position and how full the song is |
 
 ## How it listens
 
