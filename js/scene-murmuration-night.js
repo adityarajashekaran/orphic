@@ -474,7 +474,7 @@
       }
       // in awe: they go right over, and it tips its head back, turns to watch them pass, and comes down facing the other way.
       // The stage swaps to the far side of the camera, and only the look has to travel
-      const awe = { u: 1, look: 0, rate: heavy(0), fresh: false, ago: 0 }, LIMIT = 0.75;
+      const awe = { u: 1, look: 0, rate: heavy(0), fresh: false, ago: 0 }, LIMIT = 1.0, LEAD = 1.2;
       function behold() {
         const d = 48, x = Math.sin(mark.a), z = Math.cos(mark.a);
         mark.p[0] = cam[0] + d * x; mark.p[2] = cam[2] + d * z;
@@ -512,9 +512,9 @@
         if (awe.u < 1) {
           if (awe.fresh) { awe.look = was; awe.rate.x = carry.v[3]; awe.rate.v = 0; awe.fresh = false; }
           awe.u = Math.min(1, awe.u + dt / 14);
-          // the head turns after them, never faster than is comfortable, and ends up looking where the new stage wants it
-          const goal = yaw + wrap(Math.atan2(mid[0] - cam[0], mid[2] - cam[2]) - yaw) * (1 - smooth(clamp01((awe.u - 0.4) / 0.45)));
-          awe.look += awe.rate.go(softly(0.7 * wrap(goal - awe.look), LIMIT), 1.2, dt) * dt;
+          // the head turns with them, towards where they are about to be, never faster than is comfortable, and ends up looking where the new stage wants it
+          const goal = yaw + wrap(Math.atan2(mid[0] + LEAD * heart.v[0] - cam[0], mid[2] + LEAD * heart.v[2] - cam[2]) - yaw) * (1 - smooth(clamp01((awe.u - 0.4) / 0.45)));
+          awe.look += awe.rate.go(softly(0.8 * wrap(goal - awe.look), LIMIT), 1.2, dt) * dt;
           yaw += wrap(awe.look - yaw) * (1 - smooth(clamp01((awe.u - 0.55) / .45)));
         }
         [cam[0], cam[1], cam[2], yaw] = keepMoving([cam[0], cam[1], cam[2], yaw], Math.max(dt, 1e-4));
@@ -525,7 +525,7 @@
         pitch.go(tilt.x, 0.5, dt);
         roll.go(softly(-0.45 * wrap(yaw - was) / Math.max(dt, 1e-3), 0.13), 0.9, dt); // it banks into its turns
         // its eyes stay on them all the way over
-        neck.go(awe.u < 1 ? Math.min(1.15, Math.atan2(mid[1] - cam[1], Math.hypot(mid[0] - cam[0], mid[2] - cam[2]))) : pitch.x, 1.2, dt);
+        neck.go(awe.u < 1 ? Math.min(1.15, Math.atan2(mid[1] - cam[1], Math.hypot(mid[0] - cam[0], mid[2] - cam[2]))) : pitch.x, 1.1, dt);
         const a = yaw, p = mix(pitch.x, neck.x, smooth(clamp01(awe.u / 0.3)) * (1 - smooth(clamp01((awe.u - 0.55) / 0.45)))), cr = Math.cos(roll.x), sr = Math.sin(roll.x);
         F = [Math.sin(a) * Math.cos(p), Math.sin(p), Math.cos(a) * Math.cos(p)];
         const r0 = [Math.cos(a), 0, -Math.sin(a)], u0 = cross(F, r0);
