@@ -19,7 +19,7 @@
  *   strums   one clean band of light per strum, running from front to tail, dark between them
  *   the tune the group that sings: lit while a voice or lead holds, climbing and dipping with it
  *   treble   highest: a glitter on single birds
- * Birds nobody is playing stay dim. (When every note was a
+ * Birds nobody is playing stay grey, and a held note is only an ember: colour is something happening. (When every note was a
  * thread across every group, seven overlapped at once and none could be followed.) The formations
  * are built of the same four: a braid is four sounds weaving.
  *
@@ -42,7 +42,7 @@
   const HEARD = 256, ROWS = 6, TICK = 0.01; // the last 2.5 s of light: one row for each group's sound, then kick and snare
   const BASS = 0, STRUM = 1, TUNE = 2, TREBLE = 3, KICK = 4, SNARE = 5;
   const RINGS = 5;
-  const BODY = 60;          // m from the first bird of a group to the last
+  const BODY = 72;          // m from the first bird of a group to the last
 
   const NOISE3 = `
   uvec3 mixed(uvec3 v) {
@@ -70,7 +70,7 @@
   uniform vec3 uRight, uUp, uFwd, uEye;
   uniform float uBeat, uNote;
   uniform vec3 uInk[11];            // eight steps of plumage from low to high; the beat; its answer; the body at rest
-  uniform float uApart;             // 0: one body, 1: four
+  uniform float uApart, uTint;      // 0: one body, 1: four; how much colour they have at rest
   uniform float uAspect, uPx, uZoom, uRadius, uTurn, uTime, uLoose, uRest, uFlip, uGain, uRound;
   flat out vec4 vBird;
   flat out vec3 vLight;
@@ -110,8 +110,8 @@
     // slow swirls fold it
     vec3 c = vec3(s * 3.6 - uTurn * 0.10 + float(k) * 0.35, q * 0.7);
     vec3 big = swirl(c + vec3(0.0, 0.0, uTurn * 0.15)), small = swirl(c * vec3(2.4, 2.1, 2.1) + vec3(9.0 - uTurn * 0.12, uTurn * 0.19, 4.0));
-    p += uRadius * girth * uLoose * (big * vec3(0.95, 0.75, 0.95) + small * 0.24);
-    p += (g + h.zxy + e - 1.5) * uRadius * girth * mix(0.10, 0.42, s * s);
+    p += uRadius * girth * uLoose * mix(0.72, 1.0, uApart) * (big * vec3(0.95, 0.75, 0.95) + small * mix(0.10, 0.24, uApart)); // (as one body it folds as a whole)
+    p += (g + h.zxy + e - 1.5) * uRadius * girth * mix(mix(0.045, 0.16, s * s), mix(0.10, 0.42, s * s), uApart); // (a flock has an edge)
 
     // ---- light: which birds are turning, and what they turned for ----
     float face = 0.5 + 0.5 * sin(6.0 * swirl(c * 1.3 + vec3(uTurn * 0.2, 7.0, 1.0)).y + 2.0 * roll); // bright side to you, or not
@@ -121,7 +121,7 @@
     float tick = fract(sin(float(id % 9973u) * 12.9898 + floor(uTime * 16.0) * 78.233) * 43758.5453);
     // plumage: one unbroken run of colour across the body, that shifts as a bird turns, like oil on water
     float sheen = place + 0.16 * (face - 0.5) + 0.09 * sin(s * 4.0 - uTurn * 0.22);
-    vec3 own = plume(sheen), light = mix(uInk[10], own, 0.55) * uRest * (0.35 + 0.95 * face * face);
+    vec3 own = plume(sheen), light = mix(uInk[10], own, uTint) * uRest * (0.35 + 0.95 * face * face);
 
     // its own part. A held sound fills it almost at once; a strum is a band you can watch go by
     vec4 n = vec4(heard(0, 0.40 * front) * (1.05 - 0.35 * front), heard(1, 0.95 * pow(front, 1.25)) * (1.35 - 0.55 * front),
@@ -228,28 +228,24 @@
   }`;
 
   // Plumages, chosen by the mood of the music: major, bright, driving (0..1).
-  // Plumage, in OKLCH (even steps to the eye). Light adds up here, so colours that lie over each other all the
-  // time have to be neighbours: opposites add to grey. So a body is one run of hues, dark where the hue is
-  // naturally dark and bright where it's naturally bright, and the opposite hue is kept for the beat, which is gone in a blink
-  const FEATHERS = [ // hue: low notes to high; full: how strong; then the beat, its answer: lightness, strength, hue
-    { name: 'starling',   mood: [0.45, 0.42, 0.45], hue: [298, 165], full: 0.21, beat: [0.86, 0.15, 75],  answer: [0.80, 0.16, 335] },
-    { name: 'kingfisher', mood: [0.80, 0.52, 0.55], hue: [272, 185], full: 0.20, beat: [0.78, 0.17, 52],  answer: [0.93, 0.09, 95] },
-    { name: 'flamingo',   mood: [0.70, 0.46, 0.68], hue: [308, 412], full: 0.20, beat: [0.90, 0.13, 85],  answer: [0.84, 0.11, 300] },
-    { name: 'firebird',   mood: [0.38, 0.38, 0.75], hue: [-8, 82],   full: 0.22, beat: [0.95, 0.09, 95],  answer: [0.76, 0.18, 345] },
-    { name: 'peacock',    mood: [0.58, 0.58, 0.45], hue: [278, 138], full: 0.19, beat: [0.74, 0.20, 312], answer: [0.90, 0.13, 92] },
-    { name: 'barn owl',   mood: [0.60, 0.40, 0.18], hue: [286, 215], full: 0.15, beat: [0.88, 0.11, 68],  answer: [0.92, 0.06, 40] },
+  // Plumage: low, middle and high notes; the beat; its answer; the body at rest; the air. Light adds up here, so colours
+  // that lie over each other have to be neighbours (opposites add to grey), and the opposite one is kept for the beat
+  const FEATHERS = [
+    { name: 'starling',   mood: [0.45, 0.42, 0.45], ink: ['4a2cf0', '12a89a', 'b4f07a', 'ff9a48', 'd8a8ff', '2a3c78', '0a1024'] },
+    { name: 'kingfisher', mood: [0.80, 0.52, 0.55], ink: ['0c4cff', '10c4e4', 'c4fff2', 'ff7030', 'ffd49a', '1c4c7c', '061222'] },
+    { name: 'flamingo',   mood: [0.70, 0.46, 0.68], ink: ['6a3cc8', 'e8709c', 'ffcdb0', 'ffc070', 'f2a0c4', '4a3468', '16081c'] },
+    { name: 'firebird',   mood: [0.38, 0.38, 0.75], ink: ['b0183c', 'ff5c20', 'ffd868', 'ffc458', '6ab8ff', '5c2430', '180a0c'] },
+    { name: 'peacock',    mood: [0.58, 0.58, 0.45], ink: ['1840d8', '08b88c', 'e8d868', 'b070ff', 'a8ffd0', '185058', '04141a'] },
+    { name: 'barn owl',   mood: [0.60, 0.40, 0.18], ink: ['4c64b8', 'a8c0f0', 'fff0d8', 'ffb870', 'b8ccff', '3c4870', '0a0e1a'] },
   ];
-  const light = ([L, C, h]) => {
-    const a = C * Math.cos(h * Math.PI / 180), b = C * Math.sin(h * Math.PI / 180);
-    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s].map(v => Math.pow(Math.max(0, v), 0.82));
-  };
+  const ease = (dt, t) => 1 - Math.exp(-dt / t), mix = (a, b, x) => a + (b - a) * x;
+  const rgb = h => [0, 2, 4].map(i => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 1.8)); // (to light, not paint)
   for (const f of FEATHERS) {
-    const run = Array.from({ length: 8 }, (_, i) => { const x = i / 7; return [0.50 + 0.38 * x, f.full * (1.08 - 0.42 * x * x), f.hue[0] + (f.hue[1] - f.hue[0]) * x]; });
-    f.flat = new Float32Array([...run, f.beat, f.answer, [0.42, 0.35 * f.full, f.hue[0]], [0.155, 0.035, f.hue[0] > 100 ? f.hue[0] : 330]].flatMap(light));
+    const [low, middle, high, beat, answer, rest, air] = f.ink.map(rgb), grey = rest.reduce((a, b) => a + b) / 3;
+    const run = Array.from({ length: 8 }, (_, i) => { const x = i / 7, t = Math.min(1, x / 0.7), top = Math.max(0, (x - 0.7) / 0.3) ** 2; return low.map((v, c) => mix(mix(v, middle[c], t), high[c], top)); }); // (the high colour is only for the last few birds)
+    f.flat = new Float32Array([...run, beat, answer, rest.map(v => 0.45 * v + 0.55 * grey), air].flat()); // (at rest they're nearly grey)
   }
 
-  const ease = (dt, t) => 1 - Math.exp(-dt / t), mix = (a, b, x) => a + (b - a) * x;
   const clamp01 = x => Math.min(1, Math.max(0, x)), smooth = x => x * x * (3 - 2 * x);
   const heavy = (x, v = 0) => ({ x, v, go(to, t, dt) { const w = 2 / t; this.v += ((to - this.x) * w * w - 2 * w * this.v) * dt; return (this.x += this.v * dt); } });
   // the same twice over: it eases into moving as well as out of it, so nothing it carries can jerk
@@ -300,7 +296,7 @@
         { name: 'funnel', pace: 0.26, length: 7.5, girth: 1, place(k, b, dt) { // stands on the water, faster at the foot
           const l = k / (STREAMS - 1), R = (8 + 27 * Math.pow(l, 0.9) + 1.5 * Math.sin(0.5 * clock + k * 2)) * breathe();
           b.spin += 31 / (R + 6) * dt;
-          return ahead(R * Math.sin(b.spin), R * 1.15 * Math.cos(b.spin), 7 + 29 * l + 2.2 * Math.sin(b.spin + 0.3 * clock + k));
+          return ahead(R * Math.sin(b.spin), R * 1.15 * Math.cos(b.spin), 10 + 27 * l + 2.2 * Math.sin(b.spin + 0.3 * clock + k));
         } },
         { name: 'wheel', pace: 0.30, length: 3.2, girth: 0.15, place(k, b, dt) { // one great ring, upright, that you can fly through
           if (!k) wheel += 0.92 * dt;
@@ -344,7 +340,7 @@
           // when it's ready, and now and then one strays
           const called = want.eye ? (b.wait -= dt) < 0 : (b.wait += dt) < 0;
           const stray = clamp01((drift(clock * 0.37, k * 11 + luck) - 0.62) / 0.2);
-          b.bond.go(mix(0.95, 0.80, wide) * (1 - clamp01(b.join.x)), 1.0, dt);
+          b.bond.go(mix(0.98, 0.93, wide) * (1 - clamp01(b.join.x)), 1.0, dt);
           b.join.go(called ? 1 - 0.6 * stray : 0, called ? (form.name === 'funnel' ? 0.9 : 1.3) : 0.9, dt);
           const J = clamp01(b.join.x), part = J > 0.002 ? form.place(k, b, go * dt) : null, was = b.goal;
           b.goal = [0, 1, 2].map(c => { const f = heart.p[c] + to[c]; return part ? mix(f, part[c], J) : f; });
@@ -382,7 +378,7 @@
         // one flock: they all but share a path, looser towards the tail and the fuller the music. A formation is what parts them
         for (let j = 0; j < PATH; j++) for (let c = 0; c < 4; c++) {
           let all = 0; for (let k = 0; k < STREAMS; k++) all += pathData[(k * PATH + j) * 4 + c] / STREAMS;
-          for (let k = 0; k < STREAMS; k++) { const o = (k * PATH + j) * 4 + c; pathData[o] = mix(pathData[o], all, clamp01(birds[k].bond.x) * (1 - 0.4 * wide * j / PATH)); }
+          for (let k = 0; k < STREAMS; k++) { const o = (k * PATH + j) * 4 + c; pathData[o] = mix(pathData[o], all, clamp01(birds[k].bond.x) * (1 - 0.18 * wide * j / PATH)); }
         }
         // holding back, everyone winds in towards the middle; let go, and they are flung out to where they were going
         const g = clamp01(gather.x), hold = 1 - 0.84 * g;
@@ -410,14 +406,14 @@
         // the formations are what the camera is for: it's in place within a few seconds, low and near enough that they
         // don't fit in the frame, and then keeps creeping in. Each has two or three set-ups and never gets the same one twice running.
         // face: the side of the shape it wants, tilt: how far it looks up
-        funnel: { to: [1.0, 56, 2.6],  lens: 1.22, for: 4,   go: 2, tilt: 0.25, creep: 0.9 },             // its foot on the horizon, its mouth out of the top of the frame
+        funnel: { to: [1.0, 56, 2.6],  lens: 1.22, for: 4,   go: 2, tilt: 0.25, creep: 0.7 },             // its foot on the horizon, its mouth out of the top of the frame
         mouth:  { to: [0.8, 36, 2.2],  lens: 0.95, for: 4.5, go: 2, tilt: 0.58, creep: 0.4 },             // under the rim, looking up into it
-        circle: { to: [1.7, 66, 8],    lens: 1.25, for: 6,   go: 2, tilt: 0.17, creep: 2.0 },             // a long run round it, closing in
-        wheel:  { to: [0.6, 42, 2.6],  lens: 1.15, for: 4,   go: 3, tilt: 0.42, creep: 0.8, face: 0.12 }, // square on, standing on its reflection
+        circle: { to: [1.7, 66, 8],    lens: 1.25, for: 6,   go: 2, tilt: 0.17, creep: 1.2 },             // a long run round it, closing in
+        wheel:  { to: [0.6, 42, 2.6],  lens: 1.15, for: 4,   go: 3, tilt: 0.42, creep: 0.4, face: 0.12 }, // square on, standing on its reflection
         rake:   { to: [0.8, 35, 2.2],  lens: 1.05, for: 4.5, go: 3, tilt: 0.58, creep: 0.4, face: 0.62 }, // from beside its foot, towering
-        braid:  { to: [0.9, 40, 3],    lens: 1.15, for: 4,   go: 17, tilt: 0.36, creep: 0.4, face: 1.35 }, // alongside
-        into:   { to: [0.9, 32, 3],    lens: 1.10, for: 4.5, go: 17, tilt: 0.34, creep: 0.4, face: 2.65 }, // out in front, as it winds towards you
-        planet: { to: [0.8, 50, 3],    lens: 1.22, for: 5,   go: 2, tilt: 0.38, creep: 0.8, face: 0.7 },
+        braid:  { to: [0.9, 40, 3],    lens: 1.15, for: 6,   go: 17, tilt: 0.36, creep: 0.4, face: 1.35 }, // alongside
+        into:   { to: [0.9, 32, 3],    lens: 1.10, for: 6,   go: 17, tilt: 0.34, creep: 0.4, face: 2.65 }, // out in front, as it winds towards you
+        planet: { to: [0.8, 50, 3],    lens: 1.22, for: 5,   go: 2, tilt: 0.38, creep: 0.5, face: 0.7 },
         moon:   { to: [1.0, 40, 2.2],  lens: 1.05, for: 5.5, go: 2, tilt: 0.52, creep: 0.3, face: 0.7 },  // right under it
       };
       const SETUPS = { funnel: ['funnel', 'mouth', 'circle'], wheel: ['wheel', 'rake'], braid: ['braid', 'into'], planet: ['planet', 'moon'] };
@@ -433,8 +429,8 @@
         if (s.tilt !== undefined) {
           if (form.name === 'braid') { // it flies the way the stage travels, so the camera goes round to its side
             const near = [1, -1].map(q => wrap(q * s.face - at[0])).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
-            turn = Math.sign(near || 1) * Math.min(1.9, Math.max(0.35, Math.abs(near)));
-          } else { turn = side * s.to[0]; facing = mark.h + at[0] + turn - Math.sign(turn) * (s.face || 0); }
+            turn = Math.sign(near || 1) * Math.min(1.5, Math.max(0.35, Math.abs(near)));
+          } else { turn = side * s.to[0]; if (!second) facing = mark.h + at[0] + turn - Math.sign(turn) * (s.face || 0); }
           way = Math.sign(turn);
         }
         from = at; to = [at[0] + turn, s.to[1], s.to[2], s.lens];
@@ -451,7 +447,7 @@
         mark.v = [Math.sin(mark.h) * v, Math.cos(mark.h) * v];
         for (let c = 0; c < 3; c += 2) mark.p[c] += ((c ? Math.cos : Math.sin)(mark.h) * v + hold[c / 2].go(softly(0.6 * (heart.p[c] - mark.p[c]), 11) * E, 0.9, dt)) * dt;
         at = from.map((x, i) => mix(x, to[i], u));
-        if (s.creep) { const t = Math.max(0, shotAge - 0.6 * s.for); at[0] += 0.05 * way * t; at[1] -= s.creep * t; } // (the joins between moves are rounded off here)
+        if (s.creep) { const t = Math.min(13, Math.max(0, shotAge - 0.6 * s.for)); at[0] += 0.05 * way * t; at[1] -= s.creep * t; } // (the joins between moves are rounded off here)
         const a4 = mark.h + H + ang.go(at[0], 1.0, dt);
         far.go(at[1], 1.0, dt); up.go(at[2], 1.0, dt); zoom.go(at[3], 1.0, dt);
         cam[0] = mark.p[0] + far.x * Math.sin(a4); cam[2] = mark.p[2] + far.x * Math.cos(a4); cam[1] = Math.max(2, up.x);
@@ -476,7 +472,7 @@
 
       // ---- the music ----
       const hits = M.makeHits(), tension = M.makeTension(), rings = [];
-      let still = 0, pitchOf = 0.5, side = 1, rest = 0.3, usual = 0, sincePluck = 9, fresh = 0, ticks = 0, sectionAge = 0, lastForm = -1, event = 0, liftFast = 0.3, liftSlow = 0.3, strum = 0, drummed = 0, groove = 0, suits = 1, ringAge = 9, tightAge = 0, plucked = 0, beatAge = 0, present = 0, linked = false;
+      let still = 0, pitchOf = 0.5, side = 1, rest = 0.3, usual = 0, sincePluck = 9, fresh = 0, usualNote = 0, thud = 0, whole = 0, second = false, ticks = 0, sectionAge = 0, lastForm = -1, event = 0, liftFast = 0.3, liftSlow = 0.3, strum = 0, drummed = 0, groove = 0, suits = 1, ringAge = 9, tightAge = 0, plucked = 0, beatAge = 0, present = 0, linked = false;
       const parts = [0, 0];
       let plume = Math.floor(Math.random() * FEATHERS.length), before = plume, blend = 1, plumeAge = 0, liftSeen = 0.3;
       const feel = [0.5, 0.45, 0.4], notes = new Float32Array(12);
@@ -515,8 +511,14 @@
         const deep = Math.max(ba.energy[0] > 0.35 ? hits.band[0] : 0, ba.energy[1] > 0.35 ? hits.band[1] : 0), song = held(2, 5, 0.26, 0.10);
         parts[0] += (Math.max(held(0, 1, 0.08, 0.32), 0.75 * deep) - parts[0]) * ease(dt, 0.05);
         parts[1] += (song - parts[1]) * ease(dt, song > parts[1] ? 0.05 : 0.14);
-        glow[BASS] = 0.95 * parts[0]; fresh = Math.max(fresh * Math.exp(-dt / 0.20), clamp01(1.6 * Math.max(ba.onset[2], ba.onset[3], ba.onset[4], ba.onset[5])));
-        glow[TUNE] = parts[1] * (0.52 + 0.75 * fresh); // each new note swells, so you can see the phrasing
+        // what lights them is something being played: a note flares and settles to an ember while it's held.
+        // (Lit for as long as it lasts, there'd be no moment without colour, and nothing left for a new note to do.)
+        // New means new against the last few seconds, so busy music has to stand out from itself
+        let struck_ = 0; for (let b = 2; b < 6; b++) struck_ = Math.max(struck_, ba.energy[b] > 0.10 ? ba.onset[b] : 0);
+        fresh = Math.max(fresh * Math.exp(-dt / 0.26), clamp01(2.2 * (struck_ - 0.5 * usualNote)));
+        usualNote = Math.max(usualNote * Math.exp(-dt / 1.6), struck_);
+        thud = Math.max(thud * Math.exp(-dt / 0.24), deep);
+        glow[BASS] = 0.12 * parts[0] + 0.85 * thud; glow[TUNE] = parts[1] * (0.13 + 1.15 * fresh);
         // strums: only the ones that stand out from what has been going on, and never so many that they touch
         let pluck = 0; for (let b = 2; b < 6; b++) pluck = Math.max(pluck, ba.energy[b] > 0.12 ? ba.onset[b] : 0);
         sincePluck += dt; usual *= Math.exp(-dt / 1.2);
@@ -543,7 +545,7 @@
         // the passage
         const full = clamp01(0.62 * ba.lift + 0.38 * ba.level) * on;
         wide += (smooth(clamp01((full - 0.30) / 0.42)) - wide) * ease(dt, 1.4);
-        rest += (mix(0.17, 0.30, wide) * mix(1, 0.40, want.tight) - rest) * ease(dt, 0.3);
+        rest += (mix(0.20, 0.27, wide) * mix(1, 0.40, want.tight) - rest) * ease(dt, 0.3);
         want.low = still > 2.4 ? 1 : 0;
         want.pace = want.low ? 9 : mix(13, 23, wide);
         sectionAge += dt;
@@ -571,7 +573,7 @@
         const call = drop => {
           let best = -1; fits.forEach((f, i) => { const x = f + (drop && i === 0 ? 0.5 : 0) - (i === lastForm ? 0.3 : 0); if (best < 0 || x > best) { best = x; suits = i; } });
           lastForm = suits; form = FORMS[suits]; suits = Math.max(0.3, fits[lastForm]); event = 0;
-          want.eye = 1; sectionAge = 0;
+          want.eye = 1; sectionAge = 0; whole = 0; second = false;
           birds.forEach((b, k) => { b.wait = drop ? 0 : (form.name === 'funnel' ? 0.8 : 1.8) * Math.random(); b.goal = null; }); // on a drop all at once, otherwise as they notice
           take(stage(form.name), true);
         };
@@ -579,12 +581,15 @@
         if (!want.eye) {
           // (or with no change at all, because the music suits one: the better it suits, the sooner)
           const best = Math.max(...fits.filter((_, i) => i !== lastForm));
-          if (calm && onset && present > 0.5 && (event > 0 && sectionAge > 17 || best > 0.55 && sectionAge > 34 - 16 * clamp01((best - 0.6) / 0.5))) call();
+          if (calm && onset && present > 0.5 && (event > 0 && sectionAge > 22 || best > 0.55 && sectionAge > 42 - 18 * clamp01((best - 0.6) / 0.5))) call();
         } else {
-          const over = fits[lastForm] < 0.5 * suits && sectionAge > 6, moved = event > 0 && sectionAge > 8;
-          if ((over || moved || sectionAge > (form.name === 'funnel' ? 14 : 12)) && (onset || sectionAge > 16) || still > 0.35) {
+          // (counted from when it's all there: it stays to be looked at, unless the music falls away under it)
+          if (length > 0.85 * form.length && birds.every(b => b.join.x > 0.35)) whole += dt;
+          const stay = form.name === 'funnel' ? 10 : 8, over = fits[lastForm] < 0.5 * suits && whole > stay, moved = event > 0 && whole > stay, fell = sectionAge > 4 && (liftFast - liftSlow < -0.28 || present < 0.25);
+          if (!second && whole > 5 && (form.name === 'funnel' || form.name === 'planet')) { second = true; take(stage(form.name), true); } // and a second look at it
+          if ((over || moved || whole > stay + 5 || sectionAge > 26) && (onset || whole > stay + 7) || fell || still > 0.35) {
             const next = Math.max(...fits.filter((_, i) => i !== lastForm));
-            if (calm && !linked && present > 0.5 && next > 0.65 && (over || moved)) { call(); linked = true; } // the music has turned into something else, and so do they
+            if (calm && !linked && present > 0.5 && next > 0.65 && (over || moved) && !fell) { call(); linked = true; } // the music has turned into something else, and so do they
             else {
               want.eye = 0; sectionAge = 0; event = 0; linked = false; if (beat.hit) push = 1.4;
               birds.forEach(b => { b.wait = -(beat.hit > 0.8 ? 0.3 : still > 0.3 ? 0.8 : 2.2) * Math.random(); }); // a hard hit scatters them, otherwise they peel off
@@ -638,7 +643,7 @@
           // (called to a shape they close up first and then string out round it, so its tail is never still somewhere else)
           const long = want.eye ? (sectionAge < 1.2 ? 2.2 : form.length) : Math.min(5, BODY / pace.x);
           length += Math.min(1.15 * dt, (long - length) * ease(dt, 0.7));
-          size.go(mix(mix(mix(10.5, 12.5, wide), 6.4, clamp01(eye.x)), 5.2, tight.x) * mix(1, 0.75, low.x), 0.8, dt);
+          size.go(mix(mix(mix(8.6, 10.6, wide), 6.4, clamp01(eye.x)), 5.2, tight.x) * mix(1, 0.75, low.x), 0.8, dt);
           girth.go(clamp01(eye.x) * form.girth, 1.5, dt);
           layPaths(); watch(dt);
           for (ticks += dt; ticks >= TICK; ticks -= TICK) {
@@ -663,7 +668,7 @@
             target.clear(0, 0, 0, 0);
             gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo); gl.viewport(0, 0, target.w, target.h);
             view(pBird).tex('uPath', pathTex, 0).tex('uHeard', heardTex, 1).v3('uEye', ...cam).f('uPx', target.h).f('uRadius', size.x).f('uTurn', turn)
-              .f('uLoose', mix(1, 0.55, tight.x)).f('uRest', rest).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.6).f('uNote', 1.1).f('uApart', clamp01(eye.x));
+              .f('uLoose', mix(1, 0.55, tight.x)).f('uRest', rest).f('uFlip', flip).f('uGain', gain).f('uRound', girth.x).f('uBeat', 1.6).f('uNote', 1.1).f('uApart', clamp01(eye.x)).f('uTint', 0.10 + 0.22 * wide);
             gl.uniform3fv(gl.getUniformLocation(pBird.handle, 'uInk'), ink.subarray(0, 33));
             pBird.bind();
             gl.bindVertexArray(vao);
