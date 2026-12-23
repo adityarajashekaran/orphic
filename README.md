@@ -39,7 +39,7 @@ _Read the story behind ORPHIC at [horizonfall.com/projects/orphic](https://horiz
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/assets/hyperdrive.jpg" alt="hyperdrive · neon tunnel" width="100%"><br><sub><b>hyperdrive</b> · neon tunnel</sub></td>
+    <td width="33%"><img src="docs/assets/hyperdrive.jpg" alt="hyperdrive · night flight" width="100%"><br><sub><b>hyperdrive</b> · night flight</sub></td>
     <td width="33%"><img src="docs/assets/physarum.jpg" alt="physarum · living network" width="100%"><br><sub><b>physarum</b> · living network</sub></td>
     <td width="33%"><img src="docs/assets/chaos.jpg" alt="chaos cathedral · de jong attractor" width="100%"><br><sub><b>chaos cathedral</b> · de jong attractor</sub></td>
   </tr>
@@ -184,7 +184,7 @@ Spotify/Music on macOS, media keys on Windows, MPRIS on Linux.
 | 5 | **lenia · alien garden** | Bert Chan's continuous cellular automaton (2019) | bass shifts growth optimum, level speeds time, beats sow organisms |
 | 6 | **chladni resonance · strings and powder** | a Chladni plate with 360k grains: sand settles on the still lines, fine powder heaps where the plate moves (Faraday 1831) | the chord draws the figure; bass sounds at the centre, voices in the middle rings, hats at the rim; beats lift the powder, mids and highs light the floor |
 | 7 | **chaos cathedral · de jong attractor** | Peter de Jong map, 262k iterated particles | beat-synced morphing between known-good parameter sets, bass breathes the camera |
-| 8 | **hyperdrive · neon tunnel** | demoscene polar tunnel, synthwave dress | speed rides the loudness phase accumulator, beats launch rings, kick → chromatic aberration |
+| 8 | **hyperdrive · night flight** | a flight down a curving neon tunnel, where sound starts beside you and races ahead as light | every kick and snare pushes the ship forward; bass is the road, voices are your wings, hats are sparks, held notes are strings on the walls; a full passage opens the roof to the stars, and a drop is the jump to a new tunnel |
 | 9 | **obsidian sanctum · mandelbox** | raymarched Mandelbox (Lowe 2010), orbit traps | bass refolds the fractal's topology, mids twist the box fold, the live spectrum lights it by altitude (bass = base, treble = spires), palette follows the musical key |
 | 10 | **spectral canyon · spectrogram terrain** | raymarched heightfield over the scrolling spectrogram | the landscape IS the spectrum: lateral = log frequency, depth = time — every sound erupts at the horizon and rides toward you; horizon carries a live EQ aurora |
 | 11 | **harmony bloom · chroma mandala** | 12-petal flower + roto-zoom feedback echo | each petal is a pitch class sized by its energy (chords are visible shapes), petal hues sit on the circle of fifths, interior rings are a bass→treble frequency ladder, beats step the rotation |
@@ -204,7 +204,7 @@ Spotify/Music on macOS, media keys on Windows, MPRIS on Linux.
 
 ORPHIC hears in two layers. The newer one, the **band engine**
 ([`js/band-analysis.js`](js/band-analysis.js)), currently drives chladni resonance,
-band choir, band scope, the BPM readout and the timing of automatic scene changes. The
+hyperdrive, band choir, band scope, the BPM readout and the timing of automatic scene changes. The
 other scenes still use the original layer and are moving across one at a time
 ([plan](docs/REACTIVITY-ALIGNMENT.md)).
 
