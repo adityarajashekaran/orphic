@@ -32,6 +32,7 @@ The scenes below were all run again from git on 2026-12-23, and all of them work
 
 | Removed | Scene | File | Commit | Why |
 |---|---|---|---|---|
+| 2026-12-23 | murmuration I · formations | `js/scene-murmuration-formations.js` | `6f54d1d` | Kept beside black water for comparison, and it kept winning on clarity. Black water took on its beat colours, with kicks from the front and snares from the tail, and its smooth waves of light, so it was no longer needed. |
 | 2026-12-23 | murmuration · dusk flock (the original) | `js/scene-murmuration.js` | `4482e87` | Replaced by the flock over black water. It looked flat and far away, it lurched on guessed beats, and hardly any beats could be seen. |
 | 2026-12-23 | murmuration II · in silence, and II · from the hillside | `js/scene-murmuration-dusk.js` | `4482e87` | One file with both. It looked the most like real birds, but the music had to push the flock to be seen, and that looked unnatural. |
 | 2026-12-23 | hyperdrive · neon tunnel (the original) | `js/scene-hyperdrive.js` | `7085b85` | Replaced by night flight. Its surge of speed was the best thing about it, and night flight kept that. But its rings followed a guessed beat and arrived late, and loudness moved everything at once. |
@@ -52,6 +53,10 @@ to `866ac95`, which had the best colour and energy.
 
 ## Other decisions
 
+**2026-12-23: finished scenes come first in the list.** A scene moves to the front once it has been
+redone on the new audio engine and we're happy with it, so they're easy to flip through. The order
+is set in `index.html`.
+
 **2026-12-23: in murmuration, the music lights the birds and doesn't push them.** Pushing them
 hard enough to show a beat stopped it looking like a flock. What we learned on the way:
 
@@ -61,6 +66,12 @@ hard enough to show a beat stopped it looking like a flock. What we learned on t
 - Close up, a shape that jumps in size on a beat looks like a camera that jerks. Beats may race
   the birds round a shape, but its size and its centre only change slowly.
 - The camera moves by itself and lets the birds cross the frame. Tied to the flock, it shook.
+- Formations need variety. With one set camera move each, they became predictable, so the views,
+  endings, timing and sizes now differ every time.
+- Colour comes from iridescence and opens up with the song (`64da2a3`). Quiet parts are close to
+  one colour, so a chorus has somewhere to go.
+- With no drums, each note is one smooth wave from front to tail. Lighting the flock by pitch
+  (`5bbb033`) followed the tune more closely, but the inside rippled and that was all you saw.
 
 **2026-12-23: first light builds its galaxy instead of lighting one up.** It started as a new
 star river and became its own scene, so star river is unchanged. Earlier versions are in git:
