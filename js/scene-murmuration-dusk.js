@@ -57,6 +57,7 @@
   uniform vec4 uFolds[${FOLDS}];    // place along the body, strength, side (angle), width
   uniform vec3 uRight, uUp, uFwd, uMid, uInk, uHaze, uHoleDir;
   uniform float uAspect, uPx, uRadius, uTurn, uTime, uHole, uDark, uFlicker, uLoose;
+  uniform vec2 uLean;               // a beat just landed: at the front edge, at the tail
   flat out vec4 vBird;              // heading on screen (cos, sin), how open the wings are, softness
   flat out vec4 vInk;
   ${NOISE3}
@@ -102,7 +103,7 @@
 
     // turns: birds roll together, broad side to you, and the turn passes on along the body
     float lean = swirl(c * 1.4 + vec3(uTurn * 0.25, 7.0, 1.0)).y;
-    float dark = 0.26 + 0.34 * lean + uDark, pale = 0.0;
+    float dark = 0.15 + 0.17 * lean + uDark + uLean.x * (1.25 - 0.95 * s) + uLean.y * (0.40 + 0.95 * s), pale = 0.0;
     float w = s + 0.10 * q.x;
     for (int i = 0; i < ${WAVES}; i++) {
       vec4 v = uWaves[i];
@@ -110,14 +111,14 @@
       float x = (w - v.x) / v.z, crest = exp(-x * x);
       dark += v.y * crest;
       if (v.w < 0.0) { float y = (w - v.x + 1.7 * v.z) / (0.8 * v.z); pale += v.y * exp(-y * y); }
-      p += over * uRadius * 0.20 * v.y * crest * v.w;
+      p += over * uRadius * 0.08 * v.y * crest * v.w;
     }
 
     // the drop: it opens from the middle, and closes again
     if (uHole > 0.001) {
       vec3 d = p - uMid; d -= uHoleDir * dot(d, uHoleDir);
       float l = length(d) + 1e-3, o = l / uRadius;
-      p += d / l * uRadius * uHole * exp(-o * o * 0.55);
+      p += d / (l + 0.45 * uRadius) * uRadius * uHole * (0.65 + 1.1 * h.y) * exp(-o * o * 0.40); // (each at its own pace, so no hard rim)
     }
 
     // hats: wings catch the light, but only out where the flock is thin
@@ -128,15 +129,15 @@
     if (v.z < 2.0) { gl_Position = vec4(9.0, 9.0, 0.0, 1.0); gl_PointSize = 1.0; vBird = vec4(1.0, 0.0, 1.0, 1.0); vInk = vec4(0.0); return; }
     gl_Position = vec4(v.x * ZOOM / uAspect, v.y * ZOOM, 0.0, v.z);
     dark = clamp(dark, 0.0, 1.6); pale = clamp(pale, 0.0, 1.0);
-    float px = uPx * ZOOM * 0.5 * 0.46 * (0.8 + 0.4 * g.y) / v.z * (0.70 + 0.50 * dark), shown = 1.0;
+    float px = uPx * ZOOM * 0.5 * 0.46 * (0.8 + 0.4 * g.y) / v.z * (0.60 + 0.62 * dark), shown = 1.0;
     if (px < 1.7) { shown = px * px / 2.89; px = 1.7; }
     gl_PointSize = px;
     vec3 fly = dir + 0.55 * small + 0.25 * big;
     vec2 to = vec2(dot(fly, uRight), dot(fly, uUp)) + 1e-4;
     float flap = 0.62 + 0.38 * sin(uTime * (9.0 + 5.0 * g.z) + 40.0 * g.x);
     vBird = vec4(normalize(to), mix(0.35, 1.0, flap * (0.6 + 0.4 * min(dark, 1.0))), 2.2 / px);
-    float far = 1.0 - exp(-max(v.z - 25.0, 0.0) / 260.0);
-    vInk = vec4(mix(uInk, uHaze, far), shown * (0.17 + 0.62 * dark) * (1.0 - 0.80 * pale) * smoothstep(2.0, 8.0, v.z));
+    float far = 1.0 - exp(-max(v.z - 25.0, 0.0) / 380.0);
+    vInk = vec4(mix(uInk, uHaze, far), shown * (0.07 + 0.80 * dark) * (1.0 - 0.80 * pale) * smoothstep(2.0, 8.0, v.z));
   }`;
 
   const BIRD_FRAG = `#version 300 es
@@ -229,6 +230,7 @@
 
   const scene = (name, hears) => ({
     name,
+    manualOnly: !hears, // (auto-cycle passes over the silent one)
     modes: ['music', 'ambient'],
     create(glc) {
       const gl = glc.gl;
@@ -255,7 +257,7 @@
         at.z.go(mix(mix(92, 46, n), 135, want.low), 3.6, dt);
         room.go(mix(1, 0.42, t), 1.6, dt);
         climb.go(want.tune, 0.55, dt);
-        phase += dt * mix(0.30, 0.62, want.speed) * (1 - 0.35 * t);
+        phase += dt * mix(0.22, 0.36, want.speed) * (1 - 0.35 * t);
         const wide = mix(36, 30, n) * room.x, tall = mix(8, 11, n) * room.x * (1 - 0.6 * want.low), deep = mix(18, 20, n) * room.x;
         const x = at.x.x + wide * (0.78 * Math.sin(phase) + 0.34 * Math.sin(2.17 * phase + 1.3));
         const y = at.y.x + tall * (0.7 * Math.sin(1.63 * phase + 0.6) + 0.4 * Math.sin(2.9 * phase)) + climb.x;
@@ -272,7 +274,7 @@
       for (let i = 0; i < KEEP; i++) fly(STEP);
 
       const path = new Float32Array(PATH * 4), waveData = new Float32Array(WAVES * 4), foldData = new Float32Array(FOLDS * 4);
-      let length = 4.2; // s between the front edge and the tail
+      let length = 5.6; // s between the front edge and the tail
       function layPath() {
         const span = (length + 0) / STEP / (PATH - 1);
         for (let k = 0; k < PATH; k++) {
@@ -285,14 +287,112 @@
 
       // ---- the music ----
       const waves = [], folds = [];
-      let dark = 0, hole = 0, holeV = 0, flicker = 0;
+      let dark = 0, hole = 0, flicker = 0;
+      const leans = [0, 0];
+      const hits = M.makeHits(), tension = M.makeTension();
+      let still = 0, tune = 0.5, wide = 0.2, push = 0, foldAge = 1, side = 1, plucked = 0, burst = 0, burstAge = 9, eveningAge = 0, liftSeen = 0.3;
+      const feel = [0.5, 0.45, 0.4], notes = new Float32Array(12);
+      const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+      const MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+      const fit = shape => { // how well the last while fits this kind of key
+        let best = -1; const m = 3.48, n = notes.reduce((a, b) => a + b) / 12;
+        for (let root = 0; root < 12; root++) {
+          let ab = 0, aa = 0, bb = 0;
+          for (let k = 0; k < 12; k++) { const x = shape[k] - m, y = notes[(k + root) % 12] - n; ab += x * y; aa += x * x; bb += y * y; }
+          best = Math.max(best, ab / Math.sqrt(aa * bb + 1e-9));
+        }
+        return best;
+      };
+
+      /** a turn passes along the body, from the front edge (or, answering, from the tail) */
+      function pass(power, answer) {
+        if (waves.length === WAVES) waves.shift();
+        waves.push({ x: answer ? 0.97 : 0.05, v: answer ? -1.55 : 1.15, power, width: answer ? 0.135 : 0.18, kind: answer ? -1 : 1, fade: 1, age: 0 });
+      }
+      function hear(dt, ba) {
+        const on = 1 - ba.quiet;
+        hits.update(dt, ba);
+        const beat = hits.now;
+        tension.update(dt, ba, beat.hit);
+        still = ba.quiet > 0.5 ? still + dt : 0;
+
+        if (beat.hit) { pass(0.45 + 0.75 * beat.hit, ba.snareTransient > 0); push = Math.max(push, beat.hit); }
+        else if (beat.nudge > 0.05) pass(0.40 * beat.nudge + 0.12, false);
+        push *= Math.exp(-dt / 0.16);
+        dark = 0.45 * tension.tight;
+        // on the beat itself the nearest birds roll at once, and the rest pass it on, fainter as it goes
+        if (beat.hit) { const k = ba.snareTransient > 0 ? 1 : 0; leans[k] = Math.max(leans[k], beat.hit); }
+        for (let k = 0; k < 2; k++) leans[k] *= Math.exp(-dt / 0.15);
+        for (let i = waves.length - 1; i >= 0; i--) {
+          const w = waves[i];
+          w.age += dt; w.x += w.v * dt; w.width += 0.05 * dt;
+          w.fade = 0.22 + 0.78 * Math.exp(-w.age / 0.18);
+          if (w.x > 1.35 || w.x < -0.35) waves.splice(i, 1);
+        }
+
+        // notes: the struck band says which side peels, low ones underneath and high ones on top
+        foldAge += dt; plucked *= Math.exp(-dt / 1.2);
+        let b = -1, hard = 0;
+        for (let k = 2; k < 8; k++) if (ba.energy[k] > 0.08 && ba.onset[k] > hard) { hard = ba.onset[k]; b = k; }
+        if (b >= 0 && hard > 0.25 && foldAge > 0.14 && !beat.hit) {
+          foldAge = 0; side = -side; plucked = Math.min(1, plucked + 0.3);
+          const up = mix(-1.1, 1.1, Math.min(1, (b - 2) / 3));
+          if (folds.length === FOLDS) folds.shift();
+          folds.push({ x: 0.10 + 0.25 * Math.random(), power: 0.35 + 0.65 * hard, side: side > 0 ? up : Math.PI - up, now: 0, age: 0 });
+        }
+        for (let i = folds.length - 1; i >= 0; i--) {
+          const f = folds[i];
+          f.age += dt; f.x += 0.55 * dt;
+          f.now = Math.max(mix(0.85, 0.45, ba.busy), 1.5 * tension.tight) * f.power * (1 - Math.exp(-f.age / 0.07)) * Math.exp(-f.age / 0.42);
+          if (f.age > 2) folds.splice(i, 1);
+        }
+
+        flicker = Math.max(flicker * Math.exp(-dt / 0.10), Math.max(hits.band[6], hits.band[7]) > 0.2 ? Math.max(ba.onset[6], ba.onset[7]) : 0);
+
+        // the tune, from where the strongest thing in the voice's range sits
+        let sum = 0, at = 0, best = 0;
+        for (let c = 146; c < 330; c++) best = Math.max(best, ba.white[c]);
+        if (best > 150) {
+          for (let c = 146; c < 330; c++) { const w = Math.pow(Math.max(0, ba.white[c] - 128) / (best - 128), 5); sum += w; at += w * c; }
+          tune += ((at / sum - 146) / 184 - tune) * ease(dt, 0.16);
+        }
+        want.tune = (tune - 0.45) * 26 * on;
+        want.swell = (ba.env[0] + ba.env[1] - 0.8) * on;
+
+        // the passage: how near, how fast, how tight
+        const full = clamp01(0.62 * ba.lift + 0.38 * ba.level) * on;
+        wide += (smooth(clamp01((full - 0.30) / 0.42)) - wide) * ease(dt, 1.6);
+        want.tight = tension.tight * (1 - 0.55 * plucked);        // (notes on their own keep it moving)
+        want.near = wide * (1 - 0.35 * tension.tight);
+        want.low = still > 2.4 ? 1 : 0;                         // a real silence: it goes down to the trees
+        want.speed = clamp01(0.20 + 0.55 * wide + 0.35 * ba.busy) * (1 - 0.5 * want.low);
+        phase += dt * 0.8 * push * (1 - want.low);              // it surges with the beat
+
+        if (tension.drop) { burst = tension.drop; burstAge = 0; pass(1.4, false); }
+        burstAge += dt;
+        hole = 2.3 * burst * (1 - Math.exp(-burstAge / 0.09)) * Math.exp(-burstAge / 1.0);
+
+        // the evening: slow, by mood
+        for (let k = 0; k < 12; k++) notes[k] += (ba.chroma[k] - notes[k]) * ease(dt, 9) * clamp01(ba.tone * 2);
+        const now_ = [clamp01(0.5 + 2.2 * (fit(MAJOR) - fit(MINOR))), clamp01((ba.bright - 0.12) / 0.42), clamp01(0.5 * full + 0.5 * ba.busy)];
+        for (let i = 0; i < 3; i++) feel[i] += (now_[i] - feel[i]) * ease(dt, 6) * on;
+        eveningAge += dt * on;
+        if (eveningAge > 100 || eveningAge > 45 && Math.abs(ba.lift - liftSeen) > 0.38) {
+          let top = -9, pick = evening;
+          EVENINGS.forEach((e, i) => {
+            const score = 0.15 * Math.random() - Math.hypot(e.mood[0] - feel[0], 1.5 * (e.mood[1] - feel[1]), e.mood[2] - feel[2]);
+            if (i !== evening && i !== before && score > top) { top = score; pick = i; }
+          });
+          before = evening; evening = pick; blend = 0; eveningAge = 0; liftSeen = ba.lift;
+        }
+      }
 
       let R = [1, 0, 0], U = [0, 1, 0], F = [0, 0, 1];
       function watch(dt) { // you turn your head, a little behind it
-        for (let c = 0; c < 3; c++) last[c] += (mid[c] - last[c]) * ease(dt, 0.35);
+        for (let c = 0; c < 3; c++) last[c] += (mid[c] - last[c]) * ease(dt, 0.25);
         const flat = Math.hypot(last[0], last[2]);
-        const a = yaw.go(0.72 * Math.atan2(last[0], last[2]), 1.5, dt), up = Math.atan2(last[1], flat);
-        const p = pitch.go(Math.max(0.17, Math.min(1.05, up - 0.02)), 1.6, dt);
+        const a = yaw.go(0.90 * Math.atan2(last[0], last[2]), 1.0, dt), up = Math.atan2(last[1], flat);
+        const p = pitch.go(Math.max(0.17, Math.min(1.05, up - 0.02)), 1.2, dt);
         F = [Math.sin(a) * Math.cos(p), Math.sin(p), Math.cos(a) * Math.cos(p)];
         R = [Math.cos(a), 0, -Math.sin(a)];
         U = cross(F, R);
@@ -303,16 +403,15 @@
         resize() {},
         update(dt, audio) {
           now += dt;
-          if (hears) this.listen(dt, audio);
-          turn += dt * mix(0.55, 1.35, want.speed);
+          if (hears) hear(dt, audio.bands);
+          turn += dt * mix(0.40, 0.72, want.speed);
           for (owed += dt; owed >= STEP; owed -= STEP) fly(STEP);
           size.go(mix(14, 19, want.near) * (1 + 0.16 * want.swell) * mix(1, 0.62, want.tight) * mix(1, 0.7, want.low), 0.5, dt);
-          length = mix(4.2, 2.0, want.tight);
+          length = mix(5.6, 2.8, want.tight);
           layPath();
           watch(dt);
           blend = Math.min(1, blend + dt / 14);
         },
-        listen() {},
         render(out, audio, t) {
           const aspect = glc.width / glc.height, sky = EVENINGS[evening].flat, prev = EVENINGS[before].flat, b = smooth(blend);
           const tint = i => [0, 1, 2].map(c => mix(prev[i * 3 + c], sky[i * 3 + c], b)), over = tint(0), middle = tint(2), low = tint(3);
@@ -328,7 +427,7 @@
           foldData.fill(0); folds.forEach((v, i) => foldData.set([v.x, v.now, v.side, 0.13], i * 4));
           view(pBird).f4v('uPath', path).f4v('uWaves', waveData).f4v('uFolds', foldData).v3('uMid', ...mid).v3('uHaze', ...haze)
             .v3('uHoleDir', 0.20, -0.72, 0.66).f('uHole', hole).f('uPx', out ? out.h : glc.height).f('uRadius', size.x).f('uTurn', turn)
-            .f('uDark', dark).f('uFlicker', flicker).f('uLoose', mix(1, 0.55, want.tight)).bind();
+            .f('uDark', dark).v2('uLean', 0.80 * leans[0], 0.80 * leans[1]).f('uFlicker', flicker).f('uLoose', mix(1, 0.55, want.tight)).bind();
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
           gl.bindVertexArray(vao);
@@ -345,4 +444,5 @@
   });
 
   M.registerScene(scene('murmuration II · in silence', false));
+  M.registerScene(scene('murmuration II · from the hillside', true));
 })();
