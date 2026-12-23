@@ -1,0 +1,78 @@
+# Decisions
+
+What we removed or changed our minds about, why, and how to get it back. Newest first.
+
+Add an entry when a scene or feature is removed, or when a choice would puzzle someone
+reading the code later. Write down the reason, because git keeps the code but not always
+the why.
+
+## Bringing a scene back
+
+Every removed scene is still in git. Take its file name and removal commit from the table:
+
+1. Copy the file back from just before it was removed. For the original chladni scene:
+
+   ```bash
+   git checkout 34380f9^ -- js/scene-chladni-resonance.js
+   ```
+
+2. Add its line to `index.html`, among the other scenes and after `js/plate-floor.js`. The
+   order there is the order in the app.
+
+   ```html
+   <script src="js/scene-chladni-resonance.js"></script>
+   ```
+
+3. Run `npm run test:smoke`, which loads every scene.
+
+Use this rather than `git revert`, which can hit conflicts once `index.html` has changed.
+All six scenes below were restored this way on 2026-12-23, and all six ran.
+
+## Removed scenes
+
+| Removed | Scene | File | Commit | Why |
+|---|---|---|---|---|
+| 2026-12-23 | chladni resonance · cymatics (the original) | `js/scene-chladni-resonance.js` | `34380f9` | Replaced by strings and powder. It was bold and simple, but its treble patterns barely moved and its shapes were random, not tied to the chords. |
+| 2026-12-23 | chladni resonance II · singing sand | `js/scene-chladni-sand.js` | `f90c2c5` | Lost to version III in a side-by-side. Cleaner and more about light, where III is more physical. |
+| 2026-06-11 | oscillating tissue · bioelectric | `js/scene-bioelectric.js` | `b47669f` | One of five experimental scenes. Only sync swarm made the cut. No fuller reason was written down. |
+| 2026-06-11 | living ecology · neural ca | `js/scene-ecology.js` | `b47669f` | Same |
+| 2026-06-11 | defect braid · active nematic | `js/scene-nematic.js` | `b47669f` | Same |
+| 2026-06-11 | crow cascade · vortex tangle | `js/scene-vortex.js` | `b47669f` | Same |
+
+Singing sand had two earlier versions: `5b88780` (the first) and `724d99a` (rings, before
+the coloured floor). To get one, use that commit without the `^` in step 1.
+
+## Other decisions
+
+**2026-12-23: chladni resonance reacts through sand, lines and light, not by bumping.** A
+version where the whole plate punched on every beat scored best when we measured how hard
+beats landed. To watch, it was too fast and jittery. Trust the eye over that number.
+
+**2026-12-22: a drop is the first kick or snare after the music holds back.** The first
+version, which looked for a jump in loudness, fired at the wrong moments and was removed
+in `728e0c8`. The current rule is in `147ff10`. The engine still reports its own `drop`
+value, but it isn't reliable, so scenes should use `M.makeTension()`.
+
+**2026-12-22: a doubtful kick needs a beat around it** (`0ecf22b`). Plucked acoustic bass
+sounds enough like a kick to fool the detector. The cost is that a soft first kick after a
+stretch without drums can be missed.
+
+**2026-12-22: training data stays out of the repo.** The kick and snare model and its
+training scripts are public. The songs, labels and hand taps are not, and git ignores them.
+See [the training README](../tools/kick-training/README.md).
+
+**2026-12-22: voice-call processing is off for captured audio** (`f7d2f0d`). Chromium was
+applying noise suppression, echo cancelling and auto gain, which removed many of the drums
+before ORPHIC heard them. Don't go back to plain `audio: true`.
+
+**2026-06-19: event horizon lost its beat shockwave** (`ad7b83b`). It looked like a
+distracting band laid over the gas.
+
+**2026-06-19: orbital cloud went back to its soft look** (`16d502b`). A crisper rewrite
+(`1d36b59`, `db8778e`) reacted more but no longer looked like an electron cloud.
+
+**2026-06-10: the voice scene stopped being a pitch chart** (`9b6a0ae`). A scrolling line
+was a readout, not a living system like the other scenes, so vocal tract replaced it.
+
+**2026-06-10: the Chrome extension was removed** (`00ec223`). The desktop app captures
+system audio directly, so the extension was no longer needed.

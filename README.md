@@ -232,6 +232,9 @@ renders literally.
 
 ## Developer notes
 
+- [docs/DECISIONS.md](docs/DECISIONS.md): what was removed, why, and how to bring it back
+- [docs/REACTIVITY-ALIGNMENT.md](docs/REACTIVITY-ALIGNMENT.md): the audio engine, and moving older scenes onto it
+- [tools/kick-training/README.md](tools/kick-training/README.md): how the kick and snare model is trained
 - WebGL2, classic scripts (no modules) so `file://` works; RGBA16F ping-pong
   buffers via `EXT_color_buffer_float` (graceful RGBA8 fallback)
 - `index.html#test` — headless self-test: builds, steps and renders every scene
