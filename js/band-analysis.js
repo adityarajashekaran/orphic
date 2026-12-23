@@ -132,6 +132,19 @@
   const RETRY_T = 0.008;     // after a rejected event, listen again this soon
   const LOW_REF_T = 0.8;     // trailing reference time constant
 
+  // Players apply their own volume before we hear them, so a song can arrive 40 dB
+  // down. The fixed floors here are for normal levels, and shrink with a quiet song
+  const NORMAL = 0.06;       // loudest moments at or above this: the floors stand as written
+  const FAINTEST = 1 / 24;   // they never shrink further, or hiss would count as music
+  const VOLUME_HALF_T = 20;  // s, half-life of the memory of how loud it gets
+  function makeVolume(normal = NORMAL) {
+    let loud = 0;
+    return (dt, level) => {
+      loud = Math.max(level, loud * Math.pow(0.5, dt / VOLUME_HALF_T));
+      return Math.min(1, Math.max(FAINTEST, loud / normal));
+    };
+  }
+
   /** How many samples arrived since the last frame, measured from the audio
    * itself: find the previous window's last samples inside the new window.
    * Frame time is only an estimate — capture delivers audio in ~10ms bursts, so
@@ -236,6 +249,7 @@
   function makeSnareDetector(ear) {
     const BACK = 30, GAP = 5, crackHist = new Float32Array(BACK + 1);
     const REFR = Math.round(SNARE_REFR / LOW_HOP), { earlyAt, lateAt } = ear.snare;
+    const volume = makeVolume(NORMAL / 3); // (it averages ten bands, which reads about 10 dB low)
     const kMix = Math.pow(0.5, LOW_HOP / SNARE_HALF_T), QUIET_HOPS = Math.round(QUIET_T / LOW_HOP);
     const BEAT_HOPS = Math.round(BEAT_T / LOW_HOP), TWICE_HOPS = Math.round(TWICE_T / LOW_HOP);
     let idx = 0, since = REFR, fired = false, weak = false, level = 0, usual = 0, peak = 0, hush = 0;
@@ -249,13 +263,14 @@
       for (let b = 0; b < 10; b++) all += ear.at(b, 0, 7) / 10;
       crack = Math.sqrt(crack); all = Math.sqrt(all);
       level = Math.max(all, level * kMix);
-      hush = all < 0.002 ? hush + 1 : 0;
+      const scale = volume(LOW_HOP, all);
+      hush = all < 0.002 * scale ? hush + 1 : 0;
       if (hush > QUIET_HOPS) { level = usual = 0; sinceDrum = sinceHunch = Infinity; }
       let before = 0; // loudest crack from BACK to GAP hops ago
       for (let b = GAP; b <= BACK; b++) before = Math.max(before, crackHist[(idx - b + 2 * (BACK + 1)) % (BACK + 1)]);
       crackHist[idx] = crack; idx = (idx + 1) % (BACK + 1);
       since++;
-      const heard = crack > 0.002 && crack > level * SNARE_FLOOR;
+      const heard = crack > 0.002 * scale && crack > level * SNARE_FLOOR;
       const clear = heard && crack > before * SNARE_RISE;
       if (since <= lateAt && !(weak && !fired && clear)) {
         peak = Math.max(peak, crack);
@@ -303,7 +318,7 @@
     const ATK_GAP = Math.round(ATK_GAP_T / LOW_HOP);
     const hist = new Float32Array(BACK_HOPS); // ring: the last LOW_BACK_T of envelope
     const atkHist = new Float32Array(BACK_HOPS); // same, for the attack band
-    let histIdx = 0, owed = 0, ref = 0.01;
+    let histIdx = 0, owed = 0, ref = 0.005;
     let since = REFR_HOPS;         // hops since the last event's attack
     const ear = makeKickEar(), snares = makeSnareDetector(ear);
     let peak = 0, earlyPeak = 0, fired = false; // the event being judged
@@ -313,6 +328,7 @@
     let earlyLevel = 0, lateLevel = 0; // how big this song's kicks are at each judgement
     let mixLevel = 0, hush = 0;        // how loud the song is
     let knockLevel = 0, bodyLevel = 0; // what its main kicks add above and below 110 Hz
+    const volume = makeVolume();
     const kMix = Math.pow(0.5, LOW_HOP / MIX_HALF_T);
     const QUIET_HOPS = Math.round(QUIET_T / LOW_HOP), RETRY_HOPS = Math.round(RETRY_T / LOW_HOP);
     const arrived = makeSampleClock();
@@ -338,7 +354,8 @@
       since++; drum1++; drum2++;
       const beat = drum2 <= BEAT_HOPS;
       mixLevel = Math.max(mix, mixLevel * kMix);
-      hush = mix < 0.002 ? hush + 1 : 0;
+      const scale = volume(LOW_HOP, mix);
+      hush = mix < 0.002 * scale ? hush + 1 : 0;
       if (hush > QUIET_HOPS) {
         mixLevel = earlyLevel = lateLevel = knockLevel = bodyLevel = 0;
         drum1 = drum2 = Infinity;
@@ -377,11 +394,11 @@
         const struck = e > ref && atkPeak > atkBefore * ATK_RISE
                        && atkPeak > e * ATK_SHARE && atkPeak < e * ATK_MOST
                        && e > dip * ATK_LIFT;
-        if (e > LOW_ABS && (jumped || struck)) {
+        if (e > LOW_ABS * scale && (jumped || struck)) {
           since = 0; peak = e; fired = false;
         }
       }
-      ref = Math.max(0.004, ref + (e - ref) * kRef);
+      ref = Math.max(0.004 * scale, ref + (e - ref) * kRef);
       return out;
     }
 

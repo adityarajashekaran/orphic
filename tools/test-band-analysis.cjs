@@ -100,6 +100,8 @@ const CASES = {
   '174 bpm eighths': beat(0.172),
   '8 per second roll': beat(0.125, null, { tail: 0.03 }),
   'quiet (-20 dB)': beat(0.47, null, { gain: 0.1 }),
+  'very quiet (-40 dB), as a player turned right down sends it': beat(0.47, null, { gain: 0.01 }),
+  'very quiet (-40 dB), snares too': () => { const c = snares(1.53, 1, beat(1))(); for (let i = 0; i < c.pcm.length; i++) c.pcm[i] *= 0.01; return c; },
   // two kicks close together (the second lands while the first still booms)
   'doubles 107 ms (trap, 140 bpm)': pairs(0.107, 0.15),
   'doubles 130 ms': pairs(0.13, 0.15),
