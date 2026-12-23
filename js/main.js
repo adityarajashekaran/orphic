@@ -773,12 +773,11 @@
       .filter(i => i >= 0);
     // scenes whose SILENT mode is the idle groove: the menu backdrops, plus a
     // few that simply read better grooving than resting on their own hand-coded
-    // silence (murmuration's flock flies with real vigor under the groove, the
-    // way it looks when you escape to the menu; escher gate keeps gliding and
+    // silence (escher gate keeps gliding and
     // glowing instead of freezing to dark embers; physarum's network keeps
     // pulsing instead of collapsing to a near-black idle). Kept separate from
     // IDLE_NAMES so these don't join the menu attract rotation.
-    const GROOVE_NAMES = [...IDLE_NAMES, 'murmuration', 'escher gate', 'physarum'];
+    const GROOVE_NAMES = [...IDLE_NAMES, 'escher gate', 'physarum'];
     const grooveScenes = GROOVE_NAMES
       .map(n => M.scenes.findIndex(d => d.name.includes(n)))
       .filter(i => i >= 0);
@@ -875,7 +874,7 @@
       const idle = !engine.active;
       if (idle) idleDrive(dt);
       // silence fallback: when a live source goes truly silent, the groove
-      // scenes (grooveScenes — menu backdrops plus murmuration) ease back into
+      // scenes (grooveScenes — menu backdrops plus a few more) ease back into
       // the same groove they show on the landing screen / when you escape to
       // the menu, instead of resting on their own. Run it here — symmetric
       // with idleDrive and BEFORE audioTex.update() — so the groove's synthetic
